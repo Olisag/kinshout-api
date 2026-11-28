@@ -1,4 +1,5 @@
-# Branch-only read of today's traffic rows. Master still has the publisher.
+# Branch-only preview of the expanded Kinshasa bulletin.
+# Uses Saturday's unused 08:30 slot. Does not take Sunday 06:30.
 name: Publish one Kinshasa traffic bulletin
 
 on:
@@ -7,28 +8,73 @@ on:
 jobs:
   once:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     permissions:
       contents: read
     steps:
-      - name: Print traffic history
+      - name: Publish the unused morning update
         env:
           KINSHOUT_IMPORTER_IMPORT_KEY: ${{ secrets.KINSHOUT_IMPORTER_IMPORT_KEY }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, time, urllib.error, urllib.request
+          from datetime import datetime, timezone
+
           key = os.environ["KINSHOUT_IMPORTER_IMPORT_KEY"]
-          req = urllib.request.Request(
-              "https://kinshout-api-prod.azurewebsites.net/api/operations/whatsapp-channel/history",
-              headers={"X-Kinshout-Import-Key": key},
-          )
-          with urllib.request.urlopen(req, timeout=60) as res:
-              rows = json.loads(res.read().decode())
+          base = "https://kinshout-api-prod.azurewebsites.net/api/operations/whatsapp-channel"
+          sent = {"Published", "Submitted", "ConfirmationUnknown"}
+
+          def call(method, path, timeout=240):
+              req = urllib.request.Request(
+                  base + path,
+                  data=b"" if method == "POST" else None,
+                  method=method,
+                  headers={"X-Kinshout-Import-Key": key, "Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as res:
+                      raw = res.read().decode()
+                      return json.loads(raw) if raw else None
+              except urllib.error.HTTPError as ex:
+                  detail = ex.read().decode()[:400]
+                  raise SystemExit(f"HTTP {ex.code} for {path}: {detail}")
+
+          def stamp(value):
+              parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+              if parsed.tzinfo is None:
+                  parsed = parsed.replace(tzinfo=timezone.utc)
+              return parsed
+
+          rows = call("GET", "/history")
+          latest = None
           for row in rows:
-              slot = str(row.get("slot") or "")
-              if row.get("category") != "trafic" and not slot.startswith("traffic"):
+              if row.get("status") not in sent or not row.get("createdAtUtc"):
                   continue
-              cost = row.get("estimatedCostUsd")
-              error = row.get("lastError") or ""
-              print(f"{row.get('localDate')} {slot} {row.get('status')} cost={cost} {error}".rstrip())
+              seen = stamp(row["createdAtUtc"])
+              if latest is None or seen > latest:
+                  latest = seen
+          if latest is not None:
+              remaining = 20 * 60 - (datetime.now(timezone.utc) - latest).total_seconds()
+              if remaining > 0:
+                  print(f"Waiting {int(remaining)}s so this bulletin stays 20 minutes after the previous one.")
+                  time.sleep(remaining + 5)
+
+          print("Collecting traffic-morning-update-retrieve")
+          retrieved = call("POST", "/slots/traffic-morning-update-retrieve")
+          print(retrieved.get("status"), retrieved.get("lastError") or "")
+          if retrieved.get("status") != "Ready":
+              raise SystemExit("The fresh reading was not ready.")
+
+          print("Publishing traffic-morning-update-publish")
+          published = call("POST", "/slots/traffic-morning-update-publish")
+          print(published.get("status"), published.get("lastError") or "")
+          if published.get("status") == "Scheduled":
+              print("The 20 minute gap was still open. Retrying in 60s.")
+              time.sleep(60)
+              published = call("POST", "/slots/traffic-morning-update-publish")
+              print(published.get("status"), published.get("lastError") or "")
+          if published.get("status") not in sent:
+              raise SystemExit("The bulletin was not sent.")
+          print("---")
+          print(published.get("body") or "")
           PY
