@@ -1,118 +1,175 @@
-# One exceptional Kinshasa traffic bulletin. Does not replace the 15:30 or 17:30 slots
-# unless the earlier unused slots are already closed.
+# Read-only production catalogue counts. This branch must not publish or change data.
 name: Publish one Kinshasa traffic bulletin
 
 on:
   workflow_dispatch:
 
+permissions:
+  contents: read
+  id-token: write
+
 jobs:
   once:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
+    timeout-minutes: 15
     steps:
-      - name: Collect and publish one bulletin
-        env:
-          KINSHOUT_IMPORTER_IMPORT_KEY: ${{ secrets.KINSHOUT_IMPORTER_IMPORT_KEY }}
+      - name: Sign in with existing production deployment identity
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZUREAPPSERVICE_CLIENTID_19F6DFAABDC747A8B8A57AA4357F3312 }}
+          tenant-id: ${{ secrets.AZUREAPPSERVICE_TENANTID_BA0E7AC063D7423B93689D49C6E14B50 }}
+          subscription-id: ${{ secrets.AZUREAPPSERVICE_SUBSCRIPTIONID_A4BFFEE8378E424FB38B9FDAFFB1C988 }}
+      - name: Count editorial candidates
         run: |
+          set -euo pipefail
+          python3 -m pip install --quiet pymssql
+          conn=$(az webapp config connection-string list \
+            --resource-group Phpnet20211126011001ResourceGroup \
+            --name kinshout-api-prod \
+            --query "[?name=='DefaultConnection'].value | [0]" -o tsv)
+          if [ -z "$conn" ] || [ "$conn" = "None" ]; then
+            conn=$(az webapp config appsettings list \
+              --resource-group Phpnet20211126011001ResourceGroup \
+              --name kinshout-api-prod \
+              --query "[?name=='ConnectionStrings__DefaultConnection'].value | [0]" -o tsv)
+          fi
+          export KINSHOUT_SQL="$conn"
+          unset conn
           python3 - <<'PY'
-          import json, os, time, urllib.error, urllib.request
-          from datetime import datetime, timezone
+          import os, pymssql
 
-          key = os.environ["KINSHOUT_IMPORTER_IMPORT_KEY"]
-          base = "https://kinshout-api-prod.azurewebsites.net/api/operations/whatsapp-channel"
-          today = "2026-11-28"
-          terminal = {"Published", "Submitted", "Skipped", "Cancelled", "ConfirmationUnknown", "Ready", "Expired"}
-          sent = {"Published", "Submitted", "ConfirmationUnknown"}
-          pairs = [
-              ("traffic-morning-update-retrieve", "traffic-morning-update-publish"),
-              ("traffic-midday-retrieve", "traffic-midday-publish"),
-              ("traffic-afternoon-retrieve", "traffic-afternoon-publish"),
-          ]
-
-          def call(method, path, timeout=220):
-              req = urllib.request.Request(
-                  base + path,
-                  data=b"" if method == "POST" else None,
-                  method=method,
-                  headers={"X-Kinshout-Import-Key": key, "Content-Type": "application/json"},
-              )
-              try:
-                  with urllib.request.urlopen(req, timeout=timeout) as res:
-                      raw = res.read().decode()
-                      return json.loads(raw) if raw else None
-              except urllib.error.HTTPError as ex:
-                  detail = ex.read().decode()[:400]
-                  raise SystemExit(f"HTTP {ex.code} for {path}: {detail}")
-
-          def stamp(value):
-              parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-              if parsed.tzinfo is None:
-                  parsed = parsed.replace(tzinfo=timezone.utc)
-              return parsed
-
-          def show(rows):
-              for row in rows:
-                  if row.get("localDate") != today:
+          def parts(raw):
+              values = {}
+              for item in raw.split(";"):
+                  if "=" not in item:
                       continue
-                  error = row.get("lastError") or ""
-                  print(f"{row.get('slot')} {row.get('status')} {error}".rstrip())
+                  name, value = item.split("=", 1)
+                  values[name.strip().lower()] = value.strip()
+              return values
 
-          def current(rows, slot):
-              matches = [row for row in rows if row.get("slot") == slot and row.get("localDate") == today]
-              return matches[0] if matches else None
+          raw = os.environ.pop("KINSHOUT_SQL")
+          cfg = parts(raw)
+          del raw
+          server = (cfg.get("server") or cfg.get("data source") or "").replace("tcp:", "").split(",")[0]
+          user = cfg.get("user id") or cfg.get("uid") or ""
+          password = cfg.get("password") or cfg.get("pwd") or ""
+          database = cfg.get("initial catalog") or cfg.get("database") or ""
+          conn = pymssql.connect(server=server, user=user, password=password, database=database, login_timeout=30, timeout=120)
+          del password
+          cur = conn.cursor()
 
-          def wait_for_gap(rows):
-              latest = None
-              for row in rows:
-                  if row.get("status") not in sent or not row.get("createdAtUtc"):
-                      continue
-                  seen = stamp(row["createdAtUtc"])
-                  if latest is None or seen > latest:
-                      latest = seen
-              if latest is None:
+          def show(title, sql):
+              print(f"\n## {title}")
+              cur.execute(sql)
+              rows = cur.fetchall()
+              if not rows:
+                  print("(none)")
                   return
-              remaining = 20 * 60 - (datetime.now(timezone.utc) - latest).total_seconds()
-              if remaining > 0:
-                  print(f"Waiting {int(remaining)}s so this bulletin stays 20 minutes after the previous one.")
-                  time.sleep(remaining + 5)
+              for row in rows:
+                  print(" | ".join("" if value is None else str(value).replace("\n", " ")[:90] for value in row))
 
-          closed = terminal - {"Ready", "Failed"}
-          rows = call("GET", "/history")
-          show(rows)
-          published = None
-          for retrieve_id, publish_id in pairs:
-              retrieve = current(rows, retrieve_id)
-              existing = current(rows, publish_id)
-              if existing and existing.get("status") in sent:
-                  continue
-              if retrieve and retrieve.get("status") in closed:
-                  continue
-              if not retrieve or retrieve.get("status") != "Ready":
-                  print(f"Collecting {retrieve_id}")
-                  retrieved = call("POST", f"/slots/{retrieve_id}")
-                  print(retrieved.get("status"), retrieved.get("lastError") or "")
-                  if retrieved.get("status") != "Ready":
-                      rows = call("GET", "/history")
-                      continue
-              wait_for_gap(call("GET", "/history"))
-              print(f"Publishing {publish_id}")
-              published = call("POST", f"/slots/{publish_id}")
-              print(published.get("status"), published.get("lastError") or "")
-              if published.get("status") == "Scheduled":
-                  print("The 20 minute gap was still open. Retrying in 60s.")
-                  time.sleep(60)
-                  published = call("POST", f"/slots/{publish_id}")
-                  print(published.get("status"), published.get("lastError") or "")
-              if published.get("status") in sent:
-                  break
-              published = None
-              rows = call("GET", "/history")
-
-          if published is None or published.get("status") not in sent:
-              raise SystemExit("The exceptional bulletin was not sent.")
-          body = published.get("body") or ""
-          print("---")
-          print(body)
+          show("topics last 7 days, public, not blocked", """
+          SELECT ISNULL(TopicSlug, '(none)') AS topic, COUNT(*) AS n
+          FROM Discussions
+          WHERE Visibility = 'public' AND PublicFeedBlocked = 0
+            AND COALESCE(ExternalPublishedAt, CreatedAt) >= DATEADD(day, -7, SYSUTCDATETIME())
+          GROUP BY TopicSlug
+          ORDER BY n DESC
+          """)
+          show("review stamp among external public posts last 7 days", """
+          SELECT
+            CASE WHEN PublicFeedRuleVersion <= 0 THEN 'unstamped' ELSE 'stamped' END AS stamp,
+            PublicFeedBlocked,
+            COUNT(*) AS n
+          FROM Discussions
+          WHERE Visibility = 'public'
+            AND SourceProvider IS NOT NULL AND SourceProvider <> 'kinshout'
+            AND COALESCE(ExternalPublishedAt, CreatedAt) >= DATEADD(day, -7, SYSUTCDATETIME())
+          GROUP BY CASE WHEN PublicFeedRuleVersion <= 0 THEN 'unstamped' ELSE 'stamped' END, PublicFeedBlocked
+          ORDER BY n DESC
+          """)
+          show("funnel for the three skipped categories", """
+          WITH posts AS (
+            SELECT TopicSlug, Visibility, PublicFeedBlocked, PublicFeedRuleVersion, SourceProvider,
+                   COALESCE(ExternalPublishedAt, CreatedAt) AS published
+            FROM Discussions
+          )
+          SELECT category, stage, n FROM (
+            SELECT 'essentiel' AS category, 'topic match 48h' AS stage, COUNT(*) AS n FROM posts
+              WHERE TopicSlug IN ('ville','education') AND published >= DATEADD(hour, -48, '2026-11-28T08:30:00')
+            UNION ALL
+            SELECT 'essentiel', 'public not blocked', COUNT(*) FROM posts
+              WHERE TopicSlug IN ('ville','education') AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND published >= DATEADD(hour, -48, '2026-11-28T08:30:00')
+            UNION ALL
+            SELECT 'essentiel', 'external unstamped', COUNT(*) FROM posts
+              WHERE TopicSlug IN ('ville','education') AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND SourceProvider IS NOT NULL AND SourceProvider <> 'kinshout' AND PublicFeedRuleVersion <= 0
+                AND published >= DATEADD(hour, -48, '2026-11-28T08:30:00')
+            UNION ALL
+            SELECT 'essentiel', 'selector 24h', COUNT(*) FROM posts
+              WHERE TopicSlug IN ('ville','education') AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND published >= DATEADD(hour, -24, '2026-11-28T08:30:00') AND published <= '2026-11-28T08:35:00'
+                AND (SourceProvider IS NULL OR SourceProvider = 'kinshout' OR PublicFeedRuleVersion > 0)
+            UNION ALL
+            SELECT 'buzz', 'influence 72h public not blocked', COUNT(*) FROM posts
+              WHERE TopicSlug = 'influence' AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND published >= DATEADD(hour, -72, '2026-11-28T10:30:00')
+            UNION ALL
+            SELECT 'buzz', 'selector 48h', COUNT(*) FROM posts
+              WHERE TopicSlug = 'influence' AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND published >= DATEADD(hour, -48, '2026-11-28T10:30:00') AND published <= '2026-11-28T10:35:00'
+                AND (SourceProvider IS NULL OR SourceProvider = 'kinshout' OR PublicFeedRuleVersion > 0)
+            UNION ALL
+            SELECT 'insolite', 'humour 7d public not blocked', COUNT(*) FROM posts
+              WHERE TopicSlug = 'humour' AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND published >= DATEADD(day, -7, '2026-11-28T13:00:00')
+            UNION ALL
+            SELECT 'insolite', 'selector 72h', COUNT(*) FROM posts
+              WHERE TopicSlug = 'humour' AND Visibility = 'public' AND PublicFeedBlocked = 0
+                AND published >= DATEADD(hour, -72, '2026-11-28T13:00:00') AND published <= '2026-11-28T13:05:00'
+                AND (SourceProvider IS NULL OR SourceProvider = 'kinshout' OR PublicFeedRuleVersion > 0)
+          ) funnel
+          ORDER BY category, stage
+          """)
+          show("newest 200 public unblocked topic mix", """
+          SELECT ISNULL(TopicSlug, '(none)') AS topic, COUNT(*) AS n
+          FROM (
+            SELECT TOP 200 TopicSlug
+            FROM Discussions
+            WHERE Visibility = 'public' AND PublicFeedBlocked = 0
+            ORDER BY COALESCE(ExternalPublishedAt, CreatedAt) DESC
+          ) recent
+          GROUP BY TopicSlug
+          ORDER BY n DESC
+          """)
+          show("examples ville or education last 7 days", """
+          SELECT TOP 8 CONVERT(varchar(16), COALESCE(ExternalPublishedAt, CreatedAt), 120),
+                 ISNULL(TopicSlug, '(none)'), ISNULL(SourceProvider, 'native'),
+                 PublicFeedBlocked, PublicFeedRuleVersion, Visibility, LEFT(Title, 80)
+          FROM Discussions
+          WHERE TopicSlug IN ('ville','education')
+            AND COALESCE(ExternalPublishedAt, CreatedAt) >= DATEADD(day, -7, SYSUTCDATETIME())
+          ORDER BY COALESCE(ExternalPublishedAt, CreatedAt) DESC
+          """)
+          show("examples influence or humour last 7 days", """
+          SELECT TOP 8 CONVERT(varchar(16), COALESCE(ExternalPublishedAt, CreatedAt), 120),
+                 ISNULL(TopicSlug, '(none)'), ISNULL(SourceProvider, 'native'),
+                 PublicFeedBlocked, PublicFeedRuleVersion, Visibility, LEFT(Title, 80)
+          FROM Discussions
+          WHERE TopicSlug IN ('influence','humour')
+            AND COALESCE(ExternalPublishedAt, CreatedAt) >= DATEADD(day, -7, SYSUTCDATETIME())
+          ORDER BY COALESCE(ExternalPublishedAt, CreatedAt) DESC
+          """)
+          show("event-like titles last 30 days", """
+          SELECT TOP 8 CONVERT(varchar(16), COALESCE(ExternalPublishedAt, CreatedAt), 120),
+                 ISNULL(TopicSlug, '(none)'), LEFT(Title, 80)
+          FROM Discussions
+          WHERE Visibility = 'public' AND PublicFeedBlocked = 0
+            AND (Title LIKE '%concert%' OR Title LIKE '%festival%' OR Title LIKE '%spectacle%')
+            AND COALESCE(ExternalPublishedAt, CreatedAt) >= DATEADD(day, -30, SYSUTCDATETIME())
+          ORDER BY COALESCE(ExternalPublishedAt, CreatedAt) DESC
+          """)
+          conn.close()
+          print("\nCATALOGUE_ONLY")
           PY
