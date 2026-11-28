@@ -99,8 +99,48 @@ public class WhatsAppChannelTests
         Assert.Contains("15 min au lieu de 14 min (+1 min)", body, StringComparison.Ordinal);
         Assert.Contains("Circulation fluide.", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Google", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Courage à tous", body, StringComparison.Ordinal);
+        Assert.Contains("Une seule route a mal dormi : Boulevard Lumumba.", body, StringComparison.Ordinal);
         Assert.StartsWith("🚦 KIN TRAFIC | by Kinoiserie", body, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void ClosingChangesWithTheRoadsAndTheHour()
+    {
+        var at = new DateTime(2026, 11, 28, 5, 24, 0, DateTimeKind.Utc);
+        var laterAt = new DateTime(2026, 11, 28, 7, 30, 0, DateTimeKind.Utc);
+        var local = new DateTime(2026, 11, 28, 6, 24, 0);
+        var heavy = Road("lumumba", "Boulevard Lumumba", "heavy", at);
+        var second = Road("sendwe", "Boulevard Sendwe", "heavy", at);
+        var third = Road("bypass", "By-Pass", "heavy", at);
+        var calm = Road("juin", "Boulevard du 30 Juin", "light", at);
+        var calmToo = Road("mandela", "Rond-point Mandela", "light", at);
+        var busy = Road("kasa", "Avenue Kasa-Vubu", "moderate", at);
+
+        var blocked = TrafficBulletinComposer.Format([heavy, second, third], local, 30, 3, 10, out _);
+        Assert.Contains("Aujourd'hui la route fait du yoga.", blocked, StringComparison.Ordinal);
+
+        var clear = TrafficBulletinComposer.Format([calm, calmToo, Road("uni", "Avenue de l'Université", "light", at)], local, 30, 3, 10, out _);
+        Assert.Contains("Même le klaxon a pris congé.", clear, StringComparison.Ordinal);
+
+        var mixed = TrafficBulletinComposer.Format(
+            [Road("lumumba", "Boulevard Lumumba", "heavy", laterAt), Road("sendwe", "Boulevard Sendwe", "heavy", laterAt), Road("juin", "Boulevard du 30 Juin", "light", laterAt), Road("mandela", "Rond-point Mandela", "light", laterAt), Road("victoire", "Rond-point Victoire", "light", laterAt)],
+            new DateTime(2026, 11, 28, 8, 30, 0), 30, 3, 10, out _);
+        Assert.Contains("Deux routes boudent", mixed, StringComparison.Ordinal);
+
+        var oneSlow = TrafficBulletinComposer.Format([busy, calm, calmToo], local, 30, 3, 10, out _);
+        Assert.Contains("La ville est légère, sauf Avenue Kasa-Vubu.", oneSlow, StringComparison.Ordinal);
+
+        var later = TrafficBulletinComposer.Format(
+            [Road("juin", "Boulevard du 30 Juin", "light", laterAt), Road("mandela", "Rond-point Mandela", "light", laterAt), Road("uni", "Avenue de l'Université", "light", laterAt)],
+            new DateTime(2026, 11, 28, 8, 30, 0), 30, 3, 10, out _);
+        Assert.Contains("La route est polie aujourd'hui.", later, StringComparison.Ordinal);
+        Assert.DoesNotContain("mollo", later, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("nzela", later, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static TrafficObservation Road(string id, string name, string level, DateTime observed) =>
+        new(id, name, "A → B", 900, 600, level, false, observed, name);
 
     [Fact]
     public void MiddayNeedsTwoHeavySegmentsOrARealChange()

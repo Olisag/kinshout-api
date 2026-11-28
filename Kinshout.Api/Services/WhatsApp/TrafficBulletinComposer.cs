@@ -23,7 +23,6 @@ public enum TrafficClass
 
 public static class TrafficBulletinComposer
 {
-    public const string Closing = "Courage à tous ceux qui sont sur la route ! 💪🏾";
 
     public static string Store(IReadOnlyList<TrafficObservation> observations) =>
         System.Text.Json.JsonSerializer.Serialize(observations);
@@ -109,7 +108,7 @@ public static class TrafficBulletinComposer
             lines.AddRange(Block(ranked[i]));
         }
         lines.Add("");
-        lines.Add(Closing);
+        lines.Add(ClosingFor(ranked, observed));
         lines.Add("");
         lines.Add("🌐 https://kinoiserie.com");
         skipReason = "";
@@ -196,6 +195,94 @@ public static class TrafficBulletinComposer
         }
         yield return "Circulation fluide.";
     }
+
+    public static string ClosingFor(IReadOnlyList<TrafficObservation> shown, DateTime observedLocal)
+    {
+        var stuck = shown.Where(o => Classify(o) is TrafficClass.Heavy or TrafficClass.Closed).ToList();
+        var slow = shown.Where(o => Classify(o) is TrafficClass.Busy or TrafficClass.Slow).ToList();
+        var fluid = shown.Count(o => Classify(o) == TrafficClass.Fluid);
+        var lines = Lines(stuck, slow, fluid);
+        return lines[Math.Abs(observedLocal.Day + observedLocal.Hour) % lines.Count];
+    }
+
+    private static IReadOnlyList<string> Lines(List<TrafficObservation> stuck, List<TrafficObservation> slow, int fluid)
+    {
+        if (stuck.Count == 1 && slow.Count == 0 && fluid >= 1)
+        {
+            var road = Name(stuck[0]);
+            if (Classify(stuck[0]) == TrafficClass.Closed)
+            {
+                return
+                [
+                    $"Une route est fermée : {road}. Les autres avancent. ⛔",
+                    $"Tout Kinshasa avance, sauf {road}, qui est fermée. ⛔",
+                    $"Si tu n'es pas sur {road}, la ville est ouverte. 🍀",
+                ];
+            }
+            return
+            [
+                $"Tout Kinshasa avance, sauf {road} qui a décidé de faire grève. 🚧",
+                $"Une seule route a mal dormi : {road}. Les autres ont pris leur café. ☕",
+                $"Si tu n'es pas sur {road}, c'est ton jour de chance. 🍀",
+            ];
+        }
+        if (stuck.Count == 0 && slow.Count == 1 && fluid >= 1)
+        {
+            var road = Name(slow[0]);
+            return
+            [
+                $"Presque tout est fluide. {road} a juste un peu traîné. 🐢",
+                $"La ville est légère, sauf {road}. Rien de grave. 😌",
+                $"{road} hésite. Le reste de Kinshasa a déjà tourné la page. 📖",
+            ];
+        }
+        if (stuck.Count >= 2 && stuck.Count >= fluid)
+        {
+            return
+            [
+                "Le trafic a ouvert une école de patience. Premier cours : rester calme. 😤",
+                "Aujourd'hui la route fait du yoga. Toi, tu es la position. 🧘",
+                "Même les klaxons sont fatigués. Avance doucement. 🐌",
+            ];
+        }
+        if (stuck.Count == 0 && slow.Count == 0)
+        {
+            return
+            [
+                "La route est polie aujourd'hui. Profites-en, elle peut changer d'avis. ✨",
+                "Circulation douce. Même le klaxon a pris congé. 🤫",
+                "La ville roule. Ne réveille pas le trafic. 🌙",
+            ];
+        }
+        if (stuck.Count >= 2)
+        {
+            var word = stuck.Count switch
+            {
+                2 => "Deux",
+                3 => "Trois",
+                4 => "Quatre",
+                5 => "Cinq",
+                6 => "Six",
+                _ => "Plusieurs",
+            };
+            return
+            [
+                $"{word} routes boudent, les autres sont de bonne humeur. Choisis ton camp. 🎲",
+                "Une partie de la ville avance. L'autre médite. Bonne chance pour le tirage. 🎯",
+                "Kinshasa a deux vitesses. Les routes en rouge ont le mauvais rôle. 💛",
+            ];
+        }
+        var worst = Name(stuck.FirstOrDefault() ?? slow[0]);
+        return
+        [
+            $"Kinshasa a deux vitesses. Si tu es sur {worst}, on pense à toi. 💛",
+            "Une partie de la ville avance. L'autre médite. Bonne chance pour le tirage. 🎯",
+            "Une route boude, les autres hésitent. Choisis ton camp. 🎲",
+        ];
+    }
+
+    private static string Name(TrafficObservation observation) =>
+        string.IsNullOrWhiteSpace(observation.RoadName) ? "une route" : observation.RoadName;
 
     private static string Clock(DateTime local) => $"{local.Hour:00}h{local.Minute:00}";
 }
