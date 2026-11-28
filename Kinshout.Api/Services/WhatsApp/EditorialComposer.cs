@@ -7,7 +7,10 @@ public sealed record EditorialStory(
     string? Author,
     string? TopicSlug,
     DateTime PublishedAtUtc,
-    int? SourceEngagement);
+    int? SourceEngagement,
+    string? CommunitySlug = null);
+
+public sealed record EditorialSelection(EditorialStory? Story, string Formatter, string Diagnostic);
 
 public sealed record KinshasaEvent(
     string Name,

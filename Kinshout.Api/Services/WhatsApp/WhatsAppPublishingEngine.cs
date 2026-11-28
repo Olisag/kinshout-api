@@ -45,6 +45,7 @@ public sealed class WhatsAppPublishingEngine(
             return null;
         var utc = clock.GetUtcNow().UtcDateTime;
         await EnsureControlAsync(ct);
+        await ReleaseSkippedManualRetryAsync(slot, utc, ct);
         await AdvanceAsync(slot, utc, manual: true, ct);
         var key = Key(slot, utc);
         return await db.WhatsAppPublications.FirstOrDefaultAsync(x => x.IdempotencyKey == key, ct);
@@ -68,6 +69,18 @@ public sealed class WhatsAppPublishingEngine(
     /// <summary>
     /// An early manual send keeps its message, but it must not occupy the slot's scheduled key.
     /// </summary>
+    /// <summary>
+    /// A skipped slot keeps today's key. A manual rerun parks that row and opens a fresh attempt.
+    /// </summary>
+    private async Task ReleaseSkippedManualRetryAsync(WhatsAppSlot slot, DateTime utc, CancellationToken ct)
+    {
+        var blocked = await db.WhatsAppPublications.FirstOrDefaultAsync(x => x.IdempotencyKey == Key(slot, utc), ct);
+        if (blocked is null || blocked.Status != WhatsAppPublicationStatus.Skipped)
+            return;
+        blocked.IdempotencyKey += "|rerun-" + utc.ToString("HHmmss");
+        await db.SaveChangesAsync(ct);
+    }
+
     private async Task ReleaseEarlyManualRunsAsync(DateTime utc, CancellationToken ct)
     {
         var early = await db.WhatsAppPublications
@@ -326,14 +339,15 @@ public sealed class WhatsAppPublishingEngine(
 
     private async Task<Prepared?> PrepareEditorialAsync(WhatsAppPublication row, string category, CancellationToken ct)
     {
-        var story = await editorial.NextAsync(category, clock.GetUtcNow().UtcDateTime, ct);
+        var selection = await editorial.SelectAsync(category, clock.GetUtcNow().UtcDateTime, ct);
+        var story = selection.Story;
         if (story is null)
         {
-            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "no-eligible-story", false, ct);
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, selection.Diagnostic, false, ct);
             return null;
         }
-        var url = EditorialComposer.PublicationUrl(settings.Value.WebBaseUrl, story.Id, category);
-        var body = category switch
+        var url = EditorialComposer.PublicationUrl(settings.Value.WebBaseUrl, story.Id, selection.Formatter);
+        var body = selection.Formatter switch
         {
             "essentiel" => EditorialComposer.Essentiel(story, url),
             "buzz" => EditorialComposer.Buzz(story, url),

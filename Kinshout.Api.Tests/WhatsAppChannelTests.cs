@@ -217,6 +217,54 @@ public class WhatsAppChannelTests
     }
 
     [Fact]
+    public void AStoryKeepsItsCommunityAndGainsEditorialLabels()
+    {
+        var buzz = EditorialClassification.Labels("culture", "influence", "Une vidéo TikTok fait le buzz à Kinshasa");
+        Assert.Contains("buzz", buzz);
+        Assert.Contains("culture", buzz);
+        Assert.True(EditorialClassification.Matches("buzz", buzz));
+
+        var humour = EditorialClassification.Labels("mode", "humour", "Fataki mbala à recadrer ba sapeur");
+        Assert.True(EditorialClassification.Matches("insolite", humour));
+        Assert.False(EditorialClassification.Matches("insolite", EditorialClassification.Labels("musique", "musique", "Innoss'B en concert à Lubumbashi")));
+        Assert.True(EditorialClassification.IsOutsideTheCongo("déplacement du groupe à Paris"));
+        Assert.False(EditorialClassification.IsOutsideTheCongo("Routes après la pluie à Kinshasa"));
+    }
+
+    [Fact]
+    public async Task EditorialSelectionUsesCommunityAndTheFallbackWindow()
+    {
+        await using var db = await TestDbFactory.CreateSqliteAsync();
+        var (user, _) = await TestDbFactory.SeedUserAndCategoryAsync(db);
+        var influence = await TestDbFactory.SeedCommunityAsync(db, user, "influence");
+        var humour = await TestDbFactory.SeedCommunityAsync(db, user, "humour");
+        var ville = await TestDbFactory.SeedCommunityAsync(db, user, "ville");
+        var now = new DateTime(2026, 11, 28, 10, 30, 0, DateTimeKind.Utc);
+        var buzz = Story(user.Id, influence.Id, "culture", "Une vidéo TikTok fait le buzz à Kinshasa", now.AddHours(-3), provider: "tiktok");
+        var joke = Story(user.Id, humour.Id, "mode", "Fataki mbala à recadrer ba sapeur", now.AddHours(-6), provider: "tiktok");
+        var city = Story(user.Id, ville.Id, "sante", "Santé mentale à Kinshasa face aux difficultés quotidiennes", now.AddHours(-30), provider: "twitter");
+        var paris = Story(user.Id, ville.Id, "transport", "Déplacement du groupe à Paris", now.AddHours(-2), provider: "twitter");
+        var olderBuzz = Story(user.Id, influence.Id, "culture", "Madesu ya Bana dévient interprète", now.AddHours(-20), provider: "tiktok");
+        foreach (var story in new[] { buzz, joke, city, paris, olderBuzz })
+            story.PublicFeedRuleVersion = 9;
+        olderBuzz.SourceEngagementScore = 10000;
+        db.Discussions.AddRange(buzz, joke, city, paris, olderBuzz);
+        await db.SaveChangesAsync();
+
+        var source = new EditorialCandidateSource(db, Options.Create(new WhatsAppPublishingSettings()));
+        var selectedBuzz = await source.SelectAsync("buzz", now, CancellationToken.None);
+        Assert.Equal(buzz.Id, selectedBuzz.Story!.Id);
+        Assert.Equal("buzz", selectedBuzz.Formatter);
+
+        var selectedInsolite = await source.SelectAsync("insolite", now, CancellationToken.None);
+        Assert.Equal(joke.Id, selectedInsolite.Story!.Id);
+
+        var selectedCity = await source.SelectAsync("essentiel", now, CancellationToken.None);
+        Assert.Equal(city.Id, selectedCity.Story!.Id);
+        Assert.Contains("fallback-window", selectedCity.Diagnostic, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void EditorialLinkKeepsTheExistingDiscussionRoute()
     {
         var id = Guid.Parse("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
@@ -248,6 +296,25 @@ public class WhatsAppChannelTests
         Assert.Equal(2, afternoon.Count);
         Assert.Contains(afternoon, row => row.Status == WhatsAppPublicationStatus.Submitted && row.IdempotencyKey.EndsWith("|early", StringComparison.Ordinal));
         Assert.Contains(afternoon, row => row.IdempotencyKey == WhatsAppSchedule.Key(channel, publish, duringSlot));
+    }
+
+    [Fact]
+    public async Task ASkippedEditorialSlotCanBeRunAgainByHand()
+    {
+        await using var db = await TestDbFactory.CreateSqliteAsync();
+        var utc = new DateTime(2026, 11, 28, 15, 0, 0, DateTimeKind.Utc);
+        var slot = WhatsAppSchedule.All.Single(s => s.Id == "editorial-essentiel");
+        var channel = "120363412372960130@newsletter";
+        db.WhatsAppPublications.Add(ManualRow(channel, slot, utc, WhatsAppPublicationStatus.Skipped));
+        await db.SaveChangesAsync();
+
+        var row = await Engine(db, new RecordingPublisher(), utc, dryRun: true).PublishSlotAsync("editorial-essentiel");
+
+        var rows = await db.WhatsAppPublications.Where(x => x.Slot == "editorial-essentiel").ToListAsync();
+        Assert.Equal(2, rows.Count);
+        Assert.Contains(rows, item => item.Status == WhatsAppPublicationStatus.Skipped && item.IdempotencyKey.Contains("|rerun-", StringComparison.Ordinal));
+        Assert.NotNull(row);
+        Assert.DoesNotContain("|rerun-", row!.IdempotencyKey, StringComparison.Ordinal);
     }
 
     [Fact]

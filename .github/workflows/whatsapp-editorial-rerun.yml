@@ -1,0 +1,115 @@
+# Republish today's skipped editorial slots through the live channel.
+# Waits for the afternoon traffic bulletin, then keeps the 20-minute gap.
+name: Republish today's editorial slots
+
+on:
+  workflow_dispatch:
+
+jobs:
+  rerun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - name: Publish city, event, buzz and unusual
+        env:
+          KINSHOUT_IMPORTER_IMPORT_KEY: ${{ secrets.KINSHOUT_IMPORTER_IMPORT_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, time, urllib.error, urllib.request
+          from datetime import datetime, timedelta, timezone
+
+          key = os.environ["KINSHOUT_IMPORTER_IMPORT_KEY"]
+          base = "https://kinshout-api-prod.azurewebsites.net/api/operations/whatsapp-channel"
+          today = "2026-11-28"
+          kinshasa = timezone(timedelta(hours=1))
+          sent = {"Published", "Submitted", "ConfirmationUnknown"}
+          done = sent | {"Skipped", "Failed", "Expired", "Cancelled", "Ready"}
+          slots = [
+              "editorial-essentiel",
+              "events-saturday",
+              "editorial-buzz",
+              "editorial-insolite",
+          ]
+
+          def call(method, path, timeout=180):
+              req = urllib.request.Request(
+                  base + path,
+                  data=b"" if method == "POST" else None,
+                  method=method,
+                  headers={"X-Kinshout-Import-Key": key, "Content-Type": "application/json"},
+              )
+              try:
+                  with urllib.request.urlopen(req, timeout=timeout) as res:
+                      raw = res.read().decode()
+                      return json.loads(raw) if raw else None
+              except urllib.error.HTTPError as ex:
+                  detail = ex.read().decode()[:400]
+                  raise SystemExit(f"HTTP {ex.code} for {path}: {detail}")
+
+          def history():
+              return call("GET", "/history")
+
+          def current(rows, slot):
+              matches = [row for row in rows if row.get("slot") == slot and row.get("localDate") == today]
+              return matches[0] if matches else None
+
+          def stamp(value):
+              parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+              if parsed.tzinfo is None:
+                  parsed = parsed.replace(tzinfo=timezone.utc)
+              return parsed
+
+          def wait_for_gap(rows):
+              latest = None
+              for row in rows:
+                  if row.get("status") not in sent or not row.get("createdAtUtc"):
+                      continue
+                  seen = stamp(row["createdAtUtc"])
+                  if latest is None or seen > latest:
+                      latest = seen
+              if latest is None:
+                  return
+              remaining = 20 * 60 - (datetime.now(timezone.utc) - latest).total_seconds()
+              if remaining > 0:
+                  print(f"Waiting {int(remaining)}s for the 20-minute gap.")
+                  time.sleep(remaining + 5)
+
+          def wait_for_traffic():
+              deadline = datetime.now(timezone.utc) + timedelta(minutes=40)
+              while datetime.now(timezone.utc) < deadline:
+                  row = current(history(), "traffic-afternoon-publish")
+                  local = datetime.now(kinshasa)
+                  if row and row.get("status") in sent:
+                      print(f"Afternoon traffic is {row.get('status')}. Editorial can follow.")
+                      return
+                  if local.hour > 15 or (local.hour == 15 and local.minute >= 50):
+                      print("Afternoon traffic window has closed. Continuing with editorial.")
+                      return
+                  print("Waiting for the 15:30 traffic bulletin.")
+                  time.sleep(30)
+              print("Traffic wait ended. Continuing with editorial.")
+
+          wait_for_traffic()
+          for slot in slots:
+              for attempt in range(4):
+                  rows = history()
+                  wait_for_gap(rows)
+                  result = call("POST", f"/slots/{slot}")
+                  status = (result or {}).get("status")
+                  error = (result or {}).get("lastError") or ""
+                  print(f"{slot} attempt {attempt + 1}: {status} {error}".rstrip())
+                  if status in done:
+                      break
+                  time.sleep(20)
+              else:
+                  print(f"{slot} did not finish.")
+
+          print("--- history ---")
+          for row in history():
+              if row.get("localDate") != today:
+                  continue
+              if row.get("slot") in slots or row.get("slot") == "traffic-afternoon-publish":
+                  print(f"{row.get('slot')} {row.get('status')} {row.get('lastError') or ''}".rstrip())
+          PY

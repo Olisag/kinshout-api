@@ -10,3 +10,7 @@ secrets.json
 *.db-wal
 Kinshout.Api/wwwroot/uploads/**
 !Kinshout.Api/wwwroot/uploads/.gitkeep
+tools/express-remotion/node_modules/
+tools/express-remotion/out/
+tools/express-remotion/public/clips/
+tools/express-remotion/public/audio/
