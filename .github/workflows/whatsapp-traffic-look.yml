@@ -1,0 +1,33 @@
+# Read today's traffic rows. Does not collect or publish.
+name: Look at today's traffic rows
+
+on:
+  workflow_dispatch:
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - name: Print traffic history
+        env:
+          KINSHOUT_IMPORTER_IMPORT_KEY: ${{ secrets.KINSHOUT_IMPORTER_IMPORT_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          key = os.environ["KINSHOUT_IMPORTER_IMPORT_KEY"]
+          req = urllib.request.Request(
+              "https://kinshout-api-prod.azurewebsites.net/api/operations/whatsapp-channel/history",
+              headers={"X-Kinshout-Import-Key": key},
+          )
+          with urllib.request.urlopen(req, timeout=60) as res:
+              rows = json.loads(res.read().decode())
+          for row in rows:
+              if row.get("category") != "trafic" and not str(row.get("slot", "")).startswith("traffic"):
+                  continue
+              cost = row.get("estimatedCostUsd")
+              error = row.get("lastError") or ""
+              print(f"{row.get('localDate')} {row.get('slot')} {row.get('status')} cost={cost} {error}".rstrip())
+          PY
