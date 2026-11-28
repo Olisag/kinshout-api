@@ -77,11 +77,13 @@ jobs:
                   time.sleep(remaining + 5)
 
           def wait_for_traffic():
-              deadline = datetime.now(timezone.utc) + timedelta(minutes=40)
+              deadline = datetime.now(timezone.utc) + timedelta(minutes=50)
+              afternoon_start = datetime(2026, 11, 28, 14, 15, tzinfo=timezone.utc)
               while datetime.now(timezone.utc) < deadline:
                   row = current(history(), "traffic-afternoon-publish")
+                  created = stamp(row["createdAtUtc"]) if row and row.get("createdAtUtc") else None
                   local = datetime.now(kinshasa)
-                  if row and row.get("status") in sent:
+                  if row and row.get("status") in sent and created and created >= afternoon_start:
                       print(f"Afternoon traffic is {row.get('status')}. Editorial can follow.")
                       return
                   if local.hour > 15 or (local.hour == 15 and local.minute >= 50):
