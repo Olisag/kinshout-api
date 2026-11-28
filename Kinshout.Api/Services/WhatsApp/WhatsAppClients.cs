@@ -189,7 +189,7 @@ public static class ApifyTrafficReader
             var via = Via(item);
             int? current = Seconds(item, "durationInTrafficSeconds");
             int? reference = Seconds(item, "durationWithoutTrafficSeconds");
-            if (!TrafficRouteCatalogue.IsPublishable(via, current, Meters(item)))
+            if (!TrafficRouteCatalogue.IsPublishable(via, current, Meters(item), Place(item, "resolvedOrigin"), Place(item, "resolvedDestination")))
                 continue;
             var level = item.TryGetProperty("trafficLevel", out var levelValue) ? levelValue.GetString() : null;
             if (current is null)
@@ -210,6 +210,19 @@ public static class ApifyTrafficReader
                 return summary.GetString();
         }
         return null;
+    }
+
+    private static (double Latitude, double Longitude)? Place(JsonElement item, string name)
+    {
+        if (!item.TryGetProperty(name, out var place) || place.ValueKind != JsonValueKind.Object)
+            return null;
+        if (!place.TryGetProperty("location", out var location) || location.ValueKind != JsonValueKind.Object)
+            return null;
+        if (!location.TryGetProperty("lat", out var latitude) || latitude.ValueKind != JsonValueKind.Number)
+            return null;
+        if (!location.TryGetProperty("lng", out var longitude) || longitude.ValueKind != JsonValueKind.Number)
+            return null;
+        return (latitude.GetDouble(), longitude.GetDouble());
     }
 
     private static double? Meters(JsonElement item)

@@ -48,13 +48,13 @@ public static class TrafficRouteCatalogue
             "Limete → Kingabwa", "huileries", true, null),
         new("poids-lourds", "Route des Poids Lourds", "Route des Poids Lourds, Limete, Kinshasa, RDC", "Masina, Kinshasa, RDC",
             "Limete → Masina", "poids", true, null),
-        new("sendwe", "Boulevard Sendwe", "Boulevard Sendwe, Kalamu, Kinshasa, RDC", "Rond-point Victoire, Kalamu, Kinshasa, RDC",
+        new("sendwe", "Boulevard Sendwe", "-4.3355910,15.3237498", "Rond-point Victoire, Kinshasa, RDC",
             "Sendwe → Victoire", "sendwe", true, null),
         new("universite", "Avenue de l'Université", "Rond-point Ngaba, Kinshasa, RDC", "Universite de Kinshasa, Lemba, Kinshasa, RDC",
             "Ngaba → UNIKIN", "universit", true, null),
         new("kasa-vubu", "Avenue Kasa-Vubu", "Rond-point Victoire, Kinshasa, RDC", "Avenue Kasa-Vubu, Kasa-Vubu, Kinshasa, RDC",
             "Victoire → Kasa-Vubu", "kasa", true, null),
-        new("mandela", "Rond-point Mandela", "Rond-point Mandela, Limete, Kinshasa, RDC", "Rond-point Socimat, Ngaliema, Kinshasa, RDC",
+        new("mandela", "Rond-point Mandela", "-4.3108733,15.2885351", "-4.3205827,15.2747150",
             "Mandela → Socimat", "mandela", true, null),
         new("bypass-mont-ngafula", "By-Pass", "Rond-point Ngaba, Kinshasa, RDC", "Kimbondo, Mont-Ngafula, Kinshasa, RDC",
             "Ngaba → Mont-Ngafula", "bypass", true, null),
@@ -62,11 +62,23 @@ public static class TrafficRouteCatalogue
             "Échangeur de Limete → Limete industriel", "lumumba", true, null),
     ];
 
-    public static bool IsPublishable(string? via, int? currentSeconds, double? distanceMeters)
+    public static bool IsInKinshasa(double latitude, double longitude) =>
+        latitude is <= -4.29 and >= -4.55 && longitude is >= 15.15 and <= 15.55;
+
+    public static bool IsPublishable(
+        string? via,
+        int? currentSeconds,
+        double? distanceMeters,
+        (double Latitude, double Longitude)? origin = null,
+        (double Latitude, double Longitude)? destination = null)
     {
         if (currentSeconds is null or <= 0 || currentSeconds > 90 * 60)
             return false;
         if (distanceMeters is > 40_000)
+            return false;
+        if (origin is { } start && !IsInKinshasa(start.Latitude, start.Longitude))
+            return false;
+        if (destination is { } end && !IsInKinshasa(end.Latitude, end.Longitude))
             return false;
         if (string.IsNullOrWhiteSpace(via))
             return true;

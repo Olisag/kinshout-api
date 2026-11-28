@@ -161,9 +161,18 @@ public class WhatsAppChannelTests
         Assert.All(TrafficRouteCatalogue.Routes, route => Assert.True(route.Enabled));
         Assert.Contains(TrafficRouteCatalogue.Routes, route => route.Id == "bypass-mont-ngafula");
         Assert.Contains(TrafficRouteCatalogue.Routes, route => route.Id == "limete-industriel");
+        var sendwe = TrafficRouteCatalogue.Routes.Single(route => route.Id == "sendwe");
+        var mandela = TrafficRouteCatalogue.Routes.Single(route => route.Id == "mandela");
+        Assert.Equal("-4.3355910,15.3237498", sendwe.Origin);
+        Assert.Equal("-4.3108733,15.2885351", mandela.Origin);
+        Assert.Equal("-4.3205827,15.2747150", mandela.Destination);
+        Assert.True(TrafficRouteCatalogue.IsInKinshasa(-4.3355910, 15.3237498));
+        Assert.True(TrafficRouteCatalogue.IsInKinshasa(-4.3108733, 15.2885351));
         Assert.True(TrafficRouteCatalogue.IsPublishable("Avenue Nguma", 32 * 60, 14_400));
-        Assert.False(TrafficRouteCatalogue.IsPublishable("Hôpital Sendwe, Lubumbashi", 40 * 60, 12_000));
-        Assert.False(TrafficRouteCatalogue.IsPublishable("Avenue Mandela, Brazzaville", 25 * 60, 8_000));
+        Assert.True(TrafficRouteCatalogue.IsPublishable("Boulevard Sendwe", 12 * 60, 2_400, (-4.3355910, 15.3237498), (-4.328, 15.313)));
+        Assert.True(TrafficRouteCatalogue.IsPublishable("Rond-point Mandela", 8 * 60, 1_800, (-4.3108733, 15.2885351), (-4.3205827, 15.2747150)));
+        Assert.False(TrafficRouteCatalogue.IsPublishable("Hôpital Sendwe, Lubumbashi", 40 * 60, 12_000, (-11.66, 27.48), (-4.328, 15.313)));
+        Assert.False(TrafficRouteCatalogue.IsPublishable("Avenue Mandela, Brazzaville", 25 * 60, 8_000, (-4.27, 15.25), (-4.3205827, 15.2747150)));
         Assert.False(TrafficRouteCatalogue.IsPublishable("Boulevard Sendwe", 50 * 60, 2_289_000));
     }
 
