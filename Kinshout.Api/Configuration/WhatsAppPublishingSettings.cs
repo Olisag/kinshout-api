@@ -33,7 +33,7 @@ public sealed class WhatsAppPublishingSettings
 
     public int MinTrafficSegments { get; set; } = 3;
 
-    public int MaxTrafficSegments { get; set; } = 10;
+    public int MaxTrafficSegments { get; set; } = 16;
 
     public int TrafficMaxObservationAgeMinutes { get; set; } = 30;
 

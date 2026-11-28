@@ -187,10 +187,10 @@ public static class ApifyTrafficReader
             if (route is null)
                 continue;
             var via = Via(item);
-            if (!TrafficRouteCatalogue.ViaMatches(route, via))
-                continue;
             int? current = Seconds(item, "durationInTrafficSeconds");
             int? reference = Seconds(item, "durationWithoutTrafficSeconds");
+            if (!TrafficRouteCatalogue.IsPublishable(via, current, Meters(item)))
+                continue;
             var level = item.TryGetProperty("trafficLevel", out var levelValue) ? levelValue.GetString() : null;
             if (current is null)
                 continue;
@@ -208,6 +208,16 @@ public static class ApifyTrafficReader
             var first = routes.EnumerateArray().FirstOrDefault();
             if (first.ValueKind == JsonValueKind.Object && first.TryGetProperty("summary", out var summary))
                 return summary.GetString();
+        }
+        return null;
+    }
+
+    private static double? Meters(JsonElement item)
+    {
+        foreach (var name in new[] { "distanceMeters", "distanceInMeters" })
+        {
+            if (item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number)
+                return value.GetDouble();
         }
         return null;
     }

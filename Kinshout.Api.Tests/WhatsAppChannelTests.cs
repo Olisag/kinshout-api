@@ -156,13 +156,15 @@ public class WhatsAppChannelTests
     }
 
     [Fact]
-    public void ABadGeocodeDoesNotMatchTheRequestedRoad()
+    public void KinshasaCorridorsStayInTheReportAndAnotherCityDoesNot()
     {
-        var sendwe = TrafficRouteCatalogue.Routes.Single(r => r.Id == "sendwe");
-        Assert.False(sendwe.Enabled);
-        var lumumba = TrafficRouteCatalogue.Routes.Single(r => r.Id == "lumumba-ndjili");
-        Assert.True(TrafficRouteCatalogue.ViaMatches(lumumba, "Boulevard Lumumba / N1"));
-        Assert.False(TrafficRouteCatalogue.ViaMatches(lumumba, "Avenue Nguma"));
+        Assert.All(TrafficRouteCatalogue.Routes, route => Assert.True(route.Enabled));
+        Assert.Contains(TrafficRouteCatalogue.Routes, route => route.Id == "bypass-mont-ngafula");
+        Assert.Contains(TrafficRouteCatalogue.Routes, route => route.Id == "limete-industriel");
+        Assert.True(TrafficRouteCatalogue.IsPublishable("Avenue Nguma", 32 * 60, 14_400));
+        Assert.False(TrafficRouteCatalogue.IsPublishable("Hôpital Sendwe, Lubumbashi", 40 * 60, 12_000));
+        Assert.False(TrafficRouteCatalogue.IsPublishable("Avenue Mandela, Brazzaville", 25 * 60, 8_000));
+        Assert.False(TrafficRouteCatalogue.IsPublishable("Boulevard Sendwe", 50 * 60, 2_289_000));
     }
 
     [Fact]
