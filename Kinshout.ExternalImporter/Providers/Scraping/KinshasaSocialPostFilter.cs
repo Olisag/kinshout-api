@@ -7,27 +7,8 @@ namespace Kinshout.ExternalImporter.Providers.Scraping;
 /// </summary>
 internal static class KinshasaSocialPostFilter
 {
-    public static bool IsKinshasaRelevant(string? location, string? title, string? body)
-    {
-        var blob = string.Join(
-            " ",
-            new[] { location, title, body }.Where(s => !string.IsNullOrWhiteSpace(s)));
-        if (string.IsNullOrWhiteSpace(blob))
-            return false;
-
-        // Congo-Brazzaville is a different country — never treat it as Kinshasa.
-        if (LooksLikeCongoBrazzaville(blob))
-            return false;
-
-        if (LooksLikeKinshasaOrDrc(blob))
-            return true;
-
-        // Congolese music / fashion culture is Kinshasa-relevant even when the post omits the city name.
-        if (LooksLikeCongoleseMusicOrFashion(blob))
-            return true;
-
-        return false;
-    }
+    public static bool IsKinshasaRelevant(string? location, string? title, string? body) =>
+        CongoleseRelevanceGate.MayPublish(CongoleseRelevanceGate.Assess(title, body, location));
 
     public static bool LooksLikeCongoleseMusicOrFashion(string blob)
     {

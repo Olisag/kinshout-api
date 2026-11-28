@@ -17,6 +17,10 @@ internal static class FeedDiscoveryPlanner
         Insolite,
     }
 
+    /// <summary>
+    /// SearchEstablishesRelevance stays false. A query can find a candidate.
+    /// It cannot make that candidate eligible.
+    /// </summary>
     internal sealed record DiscoveryQuery(string Text, Lane Lane, bool SearchEstablishesRelevance);
 
     private static readonly string[] Buzz =
@@ -85,7 +89,7 @@ internal static class FeedDiscoveryPlanner
                     }
 
                     var index = (int)(((long)date.DayNumber * Math.Max(1, catalogueSlots) + (catalogueSlot - 1)) % packedCatalogue.Count);
-                    queries.Add(new DiscoveryQuery(packedCatalogue[index], Lane.Catalogue, SearchEstablishesRelevance: true));
+                    queries.Add(new DiscoveryQuery(packedCatalogue[index], Lane.Catalogue, SearchEstablishesRelevance: false));
                     continue;
                 }
 
@@ -97,13 +101,13 @@ internal static class FeedDiscoveryPlanner
                     continue;
                 }
 
-                queries.Add(new DiscoveryQuery(Join(group), Lane.Catalogue, SearchEstablishesRelevance: true));
+                queries.Add(new DiscoveryQuery(Join(group), Lane.Catalogue, SearchEstablishesRelevance: false));
                 continue;
             }
 
             if (lane == Lane.Theme)
             {
-                queries.Add(new DiscoveryQuery(Theme(date.DayOfWeek), Lane.Theme, SearchEstablishesRelevance: true));
+                queries.Add(new DiscoveryQuery(Theme(date.DayOfWeek), Lane.Theme, SearchEstablishesRelevance: false));
                 continue;
             }
 
@@ -208,7 +212,7 @@ internal static class FeedDiscoveryPlanner
     {
         var buzz = Buzz[(date.DayNumber + cursor) % Buzz.Length];
         var insolite = Insolite[(date.DayNumber + cursor) % Insolite.Length];
-        return new DiscoveryQuery($"{Quote(buzz)} OR {Quote(insolite)}", Lane.Buzz, SearchEstablishesRelevance: true);
+        return new DiscoveryQuery($"{Quote(buzz)} OR {Quote(insolite)}", Lane.Buzz, SearchEstablishesRelevance: false);
     }
 
     private static List<CatalogueSubject> TakeGroup(
@@ -275,14 +279,14 @@ internal static class FeedDiscoveryPlanner
         var viralCount = slot == 2 ? 1 : 2;
         var queries = new List<DiscoveryQuery>
         {
-            new(Quote(Insolite[(day + slot) % Insolite.Length]), Lane.Insolite, SearchEstablishesRelevance: true),
+            new(Quote(Insolite[(day + slot) % Insolite.Length]), Lane.Insolite, SearchEstablishesRelevance: false),
         };
         for (var index = 0; index < viralCount; index++)
         {
             queries.Add(new DiscoveryQuery(
                 Quote(Buzz[(day + slot + index) % Buzz.Length]),
                 Lane.Buzz,
-                SearchEstablishesRelevance: true));
+                SearchEstablishesRelevance: false));
         }
 
         return queries;
@@ -352,8 +356,8 @@ internal static class FeedDiscoveryPlanner
         var lanes = new[]
         {
             LaneQuery(Lane.Theme, "\"concert kinshasa\" OR \"agenda kinshasa\""),
-            new DiscoveryQuery(Quote(Buzz[day % Buzz.Length]), Lane.Buzz, SearchEstablishesRelevance: true),
-            new DiscoveryQuery(Quote(Insolite[day % Insolite.Length]), Lane.Insolite, SearchEstablishesRelevance: true),
+            new DiscoveryQuery(Quote(Buzz[day % Buzz.Length]), Lane.Buzz, SearchEstablishesRelevance: false),
+            new DiscoveryQuery(Quote(Insolite[day % Insolite.Length]), Lane.Insolite, SearchEstablishesRelevance: false),
             LaneQuery(Lane.Theme, "\"quartier kinshasa\" OR \"transport kinshasa\""),
             CatalogueUsernames(verifiedUsernames),
         };
@@ -363,7 +367,7 @@ internal static class FeedDiscoveryPlanner
     public const int FacebookResultsPerSearch = 8;
 
     private static DiscoveryQuery LaneQuery(Lane lane, string text) =>
-        new(text, lane, SearchEstablishesRelevance: true);
+        new(text, lane, SearchEstablishesRelevance: false);
 
     private static DiscoveryQuery CatalogueUsernames(IReadOnlyList<string> usernames)
     {
@@ -381,7 +385,7 @@ internal static class FeedDiscoveryPlanner
             var cut = query.LastIndexOf(" OR ", FacebookQueryLimit, StringComparison.Ordinal);
             query = (cut > 0 ? query[..cut] : query[..FacebookQueryLimit]).Trim();
         }
-        return new DiscoveryQuery(query, Lane.Catalogue, SearchEstablishesRelevance: true);
+        return new DiscoveryQuery(query, Lane.Catalogue, SearchEstablishesRelevance: false);
     }
 
     private static int DaySlot(DateTime utcNow, int secondHour, int thirdHour)

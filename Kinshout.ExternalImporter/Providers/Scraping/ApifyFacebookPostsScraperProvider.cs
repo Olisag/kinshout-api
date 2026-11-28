@@ -77,7 +77,7 @@ public sealed class ApifyFacebookPostsScraperProvider(HttpClient http, ExternalP
 
                     try
                     {
-                        var mapped = MapPost(item, minEngagement, minPostedAt, searchEstablishesRelevance: rotated.Count > 0);
+                        var mapped = MapPost(item, minEngagement, minPostedAt);
                         if (mapped is null)
                         {
                             filteredOut++;
@@ -142,7 +142,7 @@ public sealed class ApifyFacebookPostsScraperProvider(HttpClient http, ExternalP
         };
     }
 
-    private SourceFeedDiscussion? MapPost(JsonElement item, int minEngagement, DateTime minPostedAt, bool searchEstablishesRelevance = false)
+    private SourceFeedDiscussion? MapPost(JsonElement item, int minEngagement, DateTime minPostedAt)
     {
         var id = ReadString(item, "postId") ?? ReadString(item, "id");
         var url = ReadString(item, "url") ?? ReadString(item, "postUrl");
@@ -160,7 +160,7 @@ public sealed class ApifyFacebookPostsScraperProvider(HttpClient http, ExternalP
         var title = BuildTitle(text);
         var body = text.Trim();
 
-        if (!searchEstablishesRelevance && !KinshasaSocialPostFilter.IsKinshasaRelevant(location, title, body))
+        if (!CongoleseRelevanceGate.Admit(location, title, body))
             return null;
 
         if (KinshasaSocialPostFilter.LooksLikeSpamOrAd(title, body))

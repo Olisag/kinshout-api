@@ -51,7 +51,7 @@ public sealed class ApifyTwitterPostsScraperProvider(HttpClient http, ExternalPr
             try
             {
                 var handle = ReadHandle(item);
-                var mapped = MapTweet(item, minEngagement, minPostedAt, searchEstablishesRelevance: settings.DiscoveryRotation);
+                var mapped = MapTweet(item, minEngagement, minPostedAt);
                 if (handle is not null
                     && !KinshasaSocialPostFilter.LooksLikePoliticsOrConflict(null, ReadString(item, "text"), handle))
                     discovered.Add(handle);
@@ -124,7 +124,7 @@ public sealed class ApifyTwitterPostsScraperProvider(HttpClient http, ExternalPr
         return query;
     }
 
-    private SourceFeedDiscussion? MapTweet(JsonElement item, int minEngagement, DateTime minPostedAt, bool searchEstablishesRelevance = false)
+    private SourceFeedDiscussion? MapTweet(JsonElement item, int minEngagement, DateTime minPostedAt)
     {
         if (item.TryGetProperty("isRetweet", out var rt) && rt.ValueKind == JsonValueKind.True)
             return null;
@@ -143,7 +143,7 @@ public sealed class ApifyTwitterPostsScraperProvider(HttpClient http, ExternalPr
         var body = text.Trim();
         var (images, videos) = ExtractMedia(item, body);
 
-        if (!searchEstablishesRelevance && !KinshasaSocialPostFilter.IsKinshasaRelevant(null, title, body))
+        if (!CongoleseRelevanceGate.Admit(null, title, body))
             return null;
 
         if (KinshasaSocialPostFilter.LooksLikeSpamOrAd(title, body))

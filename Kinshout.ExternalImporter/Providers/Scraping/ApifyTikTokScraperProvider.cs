@@ -69,7 +69,7 @@ public sealed class ApifyTikTokScraperProvider(HttpClient http, ExternalProvider
             using (doc)
             {
                 if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                    Collect(doc.RootElement, query, searchEstablishesRelevance: rotated.Count > 0);
+                    Collect(doc.RootElement, query);
             }
         }
 
@@ -104,7 +104,7 @@ public sealed class ApifyTikTokScraperProvider(HttpClient http, ExternalProvider
             using (doc)
             {
                 if (doc.RootElement.ValueKind == JsonValueKind.Array)
-                    Collect(doc.RootElement, $"@{profile}", searchEstablishesRelevance: true);
+                    Collect(doc.RootElement, $"@{profile}");
             }
         }
 
@@ -120,7 +120,7 @@ public sealed class ApifyTikTokScraperProvider(HttpClient http, ExternalProvider
             checks,
             discovered.ToList());
 
-        void Collect(JsonElement items, string query, bool searchEstablishesRelevance)
+        void Collect(JsonElement items, string query)
         {
             var before = discussions.Count;
             foreach (var item in items.EnumerateArray())
@@ -139,8 +139,7 @@ public sealed class ApifyTikTokScraperProvider(HttpClient http, ExternalProvider
                     || KinshasaSocialPostFilter.LooksLikeCongoBrazzaville($"{title} {text}");
                 if (!prohibited && handle is not null)
                     discovered.Add(handle);
-                if (!(searchEstablishesRelevance || KinshasaSocialPostFilter.IsKinshasaRelevant(null, title, text))
-                    || prohibited)
+                if (prohibited || !CongoleseRelevanceGate.Admit(null, title, text))
                     continue;
 
                 var score = BuzzGate.Score(

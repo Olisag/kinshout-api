@@ -387,10 +387,8 @@ public sealed class YouTubeDataApiProvider(HttpClient http, ExternalProviderSett
 
     private static bool IsBlocked(string? title, string? body, string? author)
     {
-        var blob = $"{title} {body}";
-        if (KinshasaSocialPostFilter.LooksLikeCongoBrazzaville(blob)
-            || KinshasaSocialPostFilter.LooksLikePoliticsOrConflict(title, body, author)
-            || !KinshasaSocialPostFilter.IsKinshasaRelevant(null, title, body))
+        if (!CongoleseRelevanceGate.Admit(null, title, body)
+            || KinshasaSocialPostFilter.LooksLikePoliticsOrConflict(title, body, author))
         {
             return true;
         }

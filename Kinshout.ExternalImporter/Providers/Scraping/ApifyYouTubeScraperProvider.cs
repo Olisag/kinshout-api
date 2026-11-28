@@ -127,7 +127,7 @@ public sealed partial class ApifyYouTubeScraperProvider(HttpClient http, Externa
         var location = ReadString(item, "location") ?? ReadString(item, "channelLocation");
         var body = BuildBody(title, description, url);
 
-        if (!KinshasaSocialPostFilter.IsKinshasaRelevant(location, title, body))
+        if (!CongoleseRelevanceGate.Admit(location, title, body))
             return null;
 
         if (KinshasaSocialPostFilter.LooksLikeSpamOrAd(title, body))
