@@ -154,7 +154,7 @@ public sealed class ApifyTrafficClient(IHttpClientFactory http, IOptions<WhatsAp
         var runId = startedJson.RootElement.GetProperty("data").GetProperty("id").GetString();
         var datasetId = startedJson.RootElement.GetProperty("data").GetProperty("defaultDatasetId").GetString();
         string status = "READY";
-        for (var attempt = 0; attempt < 16; attempt++)
+        for (var attempt = 0; attempt < 30; attempt++)
         {
             await Task.Delay(TimeSpan.FromSeconds(5), ct);
             using var poll = new HttpRequestMessage(HttpMethod.Get, $"https://api.apify.com/v2/actor-runs/{runId}");

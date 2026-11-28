@@ -75,7 +75,7 @@ public sealed class WhatsAppPublishingSettings
 
     public decimal CostPerTrafficRouteUsd { get; set; } = 0.002m;
 
-    public int MaxApifyRunsPerDay { get; set; } = 4;
+    public int MaxApifyRunsPerDay { get; set; } = 5;
 
     public decimal MaxDailyApifySpend { get; set; } = 0.20m;
 
