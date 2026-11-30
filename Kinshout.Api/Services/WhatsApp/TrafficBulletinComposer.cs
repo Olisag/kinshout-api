@@ -70,7 +70,34 @@ public static class TrafficBulletinComposer
         return TrafficClass.Heavy;
     }
 
-    public static string? Format(IReadOnlyList<TrafficObservation> observations, DateTime localNow, int maxAgeMinutes, int minSegments, int maxSegments, out string skipReason)
+    public static string? Format(IReadOnlyList<TrafficObservation> observations, DateTime localNow, int maxAgeMinutes, int minSegments, int maxSegments, out string skipReason) =>
+        Format(observations, localNow, maxAgeMinutes, minSegments, maxSegments, "traffic-morning-publish", "https://kinoiserie.com/", out skipReason);
+
+    public static string PeriodName(string slotId) => slotId switch
+    {
+        var id when id.Contains("midday", StringComparison.Ordinal) => "Point de midi",
+        var id when id.Contains("afternoon", StringComparison.Ordinal) => "Point de l’après-midi",
+        var id when id.Contains("evening", StringComparison.Ordinal) => "Point du soir",
+        _ => "Point du matin",
+    };
+
+    public static string PeriodClosing(string slotId) => slotId switch
+    {
+        var id when id.Contains("midday", StringComparison.Ordinal) => "Bon courage à tous ceux qui sont sur la route !",
+        var id when id.Contains("afternoon", StringComparison.Ordinal) => "Bon courage à tous ceux qui prennent la route !",
+        var id when id.Contains("evening", StringComparison.Ordinal) => "Courage à tous ceux qui rentrent à la maison ! 💪🏾",
+        _ => "Bonne route et bonne journée, les Kinois !",
+    };
+
+    public static string UtilityFooter(string? destinationUrl)
+    {
+        var home = string.IsNullOrWhiteSpace(destinationUrl) ? "https://kinoiserie.com/" : destinationUrl.Trim();
+        if (!home.EndsWith('/'))
+            home += "/";
+        return $"🌐 Retrouvez-nous sur Kinoiserie :\n{home}";
+    }
+
+    public static string? Format(IReadOnlyList<TrafficObservation> observations, DateTime localNow, int maxAgeMinutes, int minSegments, int maxSegments, string periodSlotId, string destinationUrl, out string skipReason)
     {
         var fresh = observations
             .Where(o => AgeMinutes(o, localNow) <= maxAgeMinutes)
@@ -93,12 +120,12 @@ public static class TrafficBulletinComposer
         var observed = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(newest, DateTimeKind.Utc), FeedImportClock.Kinshasa());
         var lines = new List<string>
         {
-            "🚦 KIN TRAFIC | by Kinoiserie",
+            "*🚦 KIN TRAFIC | by Kinoiserie*",
             "",
             $"📅 {WeatherBulletinComposer.FrenchDate(observed)}",
-            (newest - oldest).TotalMinutes > 10
+            ((newest - oldest).TotalMinutes > 10
                 ? $"🕒 Situation entre {Clock(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(oldest, DateTimeKind.Utc), FeedImportClock.Kinshasa()))} et {Clock(observed)}"
-                : $"🕒 Situation à {Clock(observed)}",
+                : $"🕒 Situation à {Clock(observed)}") + $" — {PeriodName(periodSlotId)}",
             "",
         };
         for (var i = 0; i < ranked.Count; i++)
@@ -108,9 +135,9 @@ public static class TrafficBulletinComposer
             lines.AddRange(Block(ranked[i]));
         }
         lines.Add("");
-        lines.Add(ClosingFor(ranked, observed));
+        lines.Add(PeriodClosing(periodSlotId));
         lines.Add("");
-        lines.Add("🌐 https://kinoiserie.com");
+        lines.Add(UtilityFooter(destinationUrl));
         skipReason = "";
         return string.Join("\n", lines);
     }

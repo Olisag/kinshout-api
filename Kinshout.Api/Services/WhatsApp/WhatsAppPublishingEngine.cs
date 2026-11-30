@@ -162,6 +162,12 @@ public sealed class WhatsAppPublishingEngine(
 
     private async Task RetrieveAsync(WhatsAppPublication row, WhatsAppSlot slot, DateTime utc, CancellationToken ct)
     {
+        if (slot.Category == "taux")
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "exchange-collection-not-authorized", false, ct);
+            return;
+        }
+
         if (slot.Category == "meteo")
         {
             var day = await weather.GetKinshasaAsync(Local(utc), ct);
@@ -211,6 +217,7 @@ public sealed class WhatsAppPublishingEngine(
         {
             "meteo" or "meteo-refresh" => await PrepareWeatherAsync(row, slot, utc, ct),
             "trafic" => await PrepareTrafficAsync(row, slot, utc, ct),
+            "taux" => await PrepareExchangeAsync(row, slot, utc, ct),
             "interaction" => await PrepareInteractionAsync(row, utc, ct),
             "evenements" => await PrepareEventsAsync(row, utc, ct),
             "highlights" => await PrepareHighlightsAsync(row, utc, ct),
@@ -240,7 +247,8 @@ public sealed class WhatsAppPublishingEngine(
             await FinishAsync(row, WhatsAppPublicationStatus.Failed, "destination-rejected", false, ct);
             return;
         }
-        if (!await ReserveAsync("wapito", row.IdempotencyKey + ":send", 0, utc, ct))
+        var essential = slot.Category is "meteo" or "meteo-refresh" or "trafic" or "taux";
+        if (!await ReserveAsync("wapito", row.IdempotencyKey + ":send", 0, utc, ct, essential))
         {
             await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "wapito-budget", false, ct);
             return;
@@ -282,11 +290,11 @@ public sealed class WhatsAppPublishingEngine(
             await FinishAsync(row, WhatsAppPublicationStatus.Skipped, snapshot is null ? "weather-unavailable" : "forecast-not-for-today", false, ct);
             return null;
         }
-        var bulletin = WeatherBulletinComposer.Compose(snapshot, settings.Value.WeatherAttributionRequired);
+        var bulletin = WeatherBulletinComposer.Compose(snapshot, settings.Value.WeatherAttributionRequired, destinationUrl: Home(settings.Value));
         row.ProviderName = "Open-Meteo";
         row.ObservedAtUtc = utc;
         row.TraceJson = bulletin.TraceJson;
-        return new Prepared(bulletin.Body, null, "https://kinoiserie.com", null, null, null, false);
+        return new Prepared(bulletin.Body, null, Home(settings.Value), null, null, null, false);
     }
 
     private async Task<Prepared?> PrepareTrafficAsync(WhatsAppPublication row, WhatsAppSlot slot, DateTime utc, CancellationToken ct)
@@ -303,19 +311,7 @@ public sealed class WhatsAppPublishingEngine(
             await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "traffic-not-ready", false, ct);
             return null;
         }
-        if (slot.Id.Contains("midday", StringComparison.Ordinal))
-        {
-            var earlier = await db.WhatsAppPublications
-                .Where(p => p.LocalDate == row.LocalDate && p.Category == "trafic" && p.Purpose == WhatsAppPublicationPurpose.Retrieve && p.Id != retrieval!.Id)
-                .OrderByDescending(p => p.CreatedAtUtc)
-                .FirstOrDefaultAsync(ct);
-            if (!TrafficBulletinComposer.QualifiesForMidday(observations, TrafficBulletinComposer.Restore(earlier?.TraceJson), config.MinHeavySegmentsForMidday))
-            {
-                await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "midday-not-justified", false, ct);
-                return null;
-            }
-        }
-        var body = TrafficBulletinComposer.Format(observations, DateTime.SpecifyKind(Local(utc), DateTimeKind.Unspecified), config.TrafficMaxObservationAgeMinutes, config.MinTrafficSegments, config.MaxTrafficSegments, out var reason);
+        var body = TrafficBulletinComposer.Format(observations, DateTime.SpecifyKind(Local(utc), DateTimeKind.Unspecified), config.TrafficMaxObservationAgeMinutes, config.MinTrafficSegments, config.MaxTrafficSegments, slot.Id, Home(config), out var reason);
         if (body is null)
         {
             await FinishAsync(row, WhatsAppPublicationStatus.Skipped, reason, false, ct);
@@ -334,7 +330,41 @@ public sealed class WhatsAppPublishingEngine(
         row.ProviderReference = retrieval?.ProviderReference;
         row.ObservedAtUtc = retrieval?.ObservedAtUtc;
         row.TraceJson = retrieval?.TraceJson;
-        return new Prepared(body, null, "https://kinoiserie.com", null, null, null, false);
+        return new Prepared(body, null, Home(config), null, null, null, false);
+    }
+
+    private async Task<Prepared?> PrepareExchangeAsync(WhatsAppPublication row, WhatsAppSlot slot, DateTime utc, CancellationToken ct)
+    {
+        var retrieveSlot = slot.Id.Replace("-publish", "-retrieve", StringComparison.Ordinal);
+        var retrieval = await db.WhatsAppPublications
+            .Where(p => p.LocalDate == row.LocalDate && p.Purpose == WhatsAppPublicationPurpose.Retrieve && p.Slot == retrieveSlot && p.Status == WhatsAppPublicationStatus.Ready)
+            .OrderByDescending(p => p.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+        if (!ExchangeRateBulletin.TryRead(retrieval?.TraceJson, out var rate, out var quotedAtUtc, out var collectedAtUtc))
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "exchange-not-ready", false, ct);
+            return null;
+        }
+        var localNow = Local(utc);
+        if (localNow - TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(collectedAtUtc, DateTimeKind.Utc), FeedImportClock.Kinshasa()) > TimeSpan.FromHours(26))
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "exchange-stale", false, ct);
+            return null;
+        }
+        var quoteLocal = quotedAtUtc is null
+            ? (DateTime?)null
+            : TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(quotedAtUtc.Value, DateTimeKind.Utc), FeedImportClock.Kinshasa());
+        var collectedLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(collectedAtUtc, DateTimeKind.Utc), FeedImportClock.Kinshasa());
+        if (quoteLocal is not null && quoteLocal.Value.Date != localNow.Date)
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "exchange-not-for-today", false, ct);
+            return null;
+        }
+        var body = ExchangeRateBulletin.Format(rate, localNow, quoteLocal, collectedLocal, Home(settings.Value));
+        row.ProviderName = retrieval?.ProviderName;
+        row.ObservedAtUtc = quotedAtUtc ?? collectedAtUtc;
+        row.TraceJson = retrieval?.TraceJson;
+        return new Prepared(body, null, Home(settings.Value), null, null, null, false);
     }
 
     private async Task<Prepared?> PrepareEditorialAsync(WhatsAppPublication row, string category, CancellationToken ct)
@@ -485,7 +515,7 @@ public sealed class WhatsAppPublishingEngine(
         return latest is null || utc - latest.Value >= spacing;
     }
 
-    private async Task<bool> ReserveAsync(string provider, string slotKey, decimal cost, DateTime utc, CancellationToken ct)
+    private async Task<bool> ReserveAsync(string provider, string slotKey, decimal cost, DateTime utc, CancellationToken ct, bool essential = true)
     {
         var config = settings.Value;
         if (await db.WhatsAppSpends.AnyAsync(x => x.SlotKey == slotKey, ct))
@@ -507,6 +537,14 @@ public sealed class WhatsAppPublishingEngine(
             var requests = await db.WhatsAppSpends.CountAsync(x => x.Provider == "wapito" && x.OccurredAtUtc >= monthStart, ct);
             if (requests >= config.MaxMonthlyWapitoRequests)
                 return false;
+            if (!essential)
+            {
+                var local = Local(utc);
+                var daysLeft = DateTime.DaysInMonth(local.Year, local.Month) - local.Day + 1;
+                var perDay = (config.WeatherEnabled ? 1 : 0) + (config.TrafficEnabled ? 4 : 0) + (config.ExchangeRateEnabled ? 1 : 0);
+                if (requests + 1 + (perDay * daysLeft) > config.MaxMonthlyWapitoRequests)
+                    return false;
+            }
         }
         db.WhatsAppSpends.Add(new WhatsAppSpend
         {
@@ -557,6 +595,9 @@ public sealed class WhatsAppPublishingEngine(
 
     private string Key(WhatsAppSlot slot, DateTime utc) =>
         WhatsAppSchedule.Key(Destination(settings.Value) ?? settings.Value.ChannelId, slot, Local(utc));
+
+    private static string Home(WhatsAppPublishingSettings settings) =>
+        string.IsNullOrWhiteSpace(settings.UtilityDestinationUrl) ? "https://kinoiserie.com/" : settings.UtilityDestinationUrl.Trim();
 
     private static DateTime Local(DateTime utc) =>
         TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), FeedImportClock.Kinshasa());

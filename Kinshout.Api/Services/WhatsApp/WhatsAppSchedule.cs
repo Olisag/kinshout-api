@@ -24,20 +24,20 @@ public static class WhatsAppSchedule
         new("weather-retrieve", "meteo", "retrieve", new TimeOnly(5, 20), 20, null, "weather"),
         new("weather-publish", "meteo", "publish", new TimeOnly(5, 30), 210, null, "weather"),
         new("weather-refresh", "meteo-refresh", "publish", new TimeOnly(12, 0), 30, null, "weather-refresh"),
-        new("traffic-morning-retrieve", "trafic", "retrieve", new TimeOnly(6, 20), 15, null, "traffic-morning"),
+        new("exchange-retrieve", "taux", "retrieve", new TimeOnly(6, 50), 20, null, "exchange"),
+        new("exchange-publish", "taux", "publish", new TimeOnly(7, 0), 60, null, "exchange"),
+        new("traffic-morning-retrieve", "trafic", "retrieve", new TimeOnly(6, 15), 15, null, "traffic-morning"),
         new("traffic-morning-publish", "trafic", "publish", new TimeOnly(6, 30), 15, null, "traffic-morning"),
-        new("traffic-morning-update-retrieve", "trafic", "retrieve", new TimeOnly(8, 20), 15, null, "traffic-morning-update"),
-        new("traffic-morning-update-publish", "trafic", "publish", new TimeOnly(8, 30), 15, null, "traffic-morning-update"),
         new("editorial-essentiel", "essentiel", "publish", new TimeOnly(9, 30), 60, null, null),
         new("editorial-buzz", "buzz", "publish", new TimeOnly(11, 30), 60, null, null),
-        new("traffic-midday-retrieve", "trafic", "retrieve", new TimeOnly(12, 20), 15, null, "traffic-midday"),
+        new("traffic-midday-retrieve", "trafic", "retrieve", new TimeOnly(12, 15), 15, null, "traffic-midday"),
         new("traffic-midday-publish", "trafic", "publish", new TimeOnly(12, 30), 15, null, "traffic-midday"),
         new("editorial-insolite", "insolite", "publish", new TimeOnly(14, 0), 60, null, null),
-        new("traffic-afternoon-retrieve", "trafic", "retrieve", new TimeOnly(15, 20), 15, null, "traffic-afternoon"),
-        new("traffic-afternoon-publish", "trafic", "publish", new TimeOnly(15, 30), 15, null, "traffic-afternoon"),
+        new("traffic-afternoon-retrieve", "trafic", "retrieve", new TimeOnly(15, 45), 15, null, "traffic-afternoon"),
+        new("traffic-afternoon-publish", "trafic", "publish", new TimeOnly(16, 0), 15, null, "traffic-afternoon"),
         new("events-thursday", "evenements", "publish", new TimeOnly(16, 30), 120, [DayOfWeek.Thursday], null),
-        new("traffic-evening-retrieve", "trafic", "retrieve", new TimeOnly(17, 20), 15, null, "traffic-evening"),
-        new("traffic-evening-publish", "trafic", "publish", new TimeOnly(17, 30), 15, null, "traffic-evening"),
+        new("traffic-evening-retrieve", "trafic", "retrieve", new TimeOnly(18, 45), 15, null, "traffic-evening"),
+        new("traffic-evening-publish", "trafic", "publish", new TimeOnly(19, 0), 15, null, "traffic-evening"),
         new("editorial-musique", "musique", "publish", new TimeOnly(18, 30), 60, Weekdays, null),
         new("editorial-highlights", "highlights", "publish", new TimeOnly(18, 30), 60, [DayOfWeek.Sunday], null),
         new("interaction", "interaction", "publish", new TimeOnly(20, 30), 60, null, null),
@@ -68,12 +68,12 @@ public static class WhatsAppSchedule
     {
         if (slot.Id == "weather-refresh")
             return settings.WeatherEnabled && settings.WeatherForecastRefreshEnabled;
-        if (slot.Id.StartsWith("traffic-midday", StringComparison.Ordinal))
-            return settings.TrafficEnabled && settings.MiddayTrafficEnabled;
         if (slot.Category is "meteo" or "meteo-refresh")
             return settings.WeatherEnabled;
         if (slot.Category == "trafic")
             return settings.TrafficEnabled;
+        if (slot.Category == "taux")
+            return settings.ExchangeRateEnabled;
         if (slot.Category == "interaction")
             return settings.InteractionEnabled;
         if (slot.Category == "evenements")

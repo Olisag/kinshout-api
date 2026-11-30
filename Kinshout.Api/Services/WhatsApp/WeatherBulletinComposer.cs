@@ -32,7 +32,7 @@ public sealed record WeatherBulletin(string Body, string TraceJson, bool Signifi
 /// <summary>Kinshasa forecast text. Figures come only from the supplied hours.</summary>
 public static class WeatherBulletinComposer
 {
-    public static WeatherBulletin Compose(WeatherDay day, bool attribute, WeatherDay? previous = null, int rainHighlightMinimum = 20)
+    public static WeatherBulletin Compose(WeatherDay day, bool attribute, WeatherDay? previous = null, int rainHighlightMinimum = 20, string? destinationUrl = null)
     {
         var morning = Slice(day.Hours, 6, 12);
         var afternoon = Slice(day.Hours, 12, 18);
@@ -42,7 +42,7 @@ public static class WeatherBulletinComposer
         var advice = Advice(day, periods);
         var lines = new List<string>
         {
-            "🌤️ KIN MÉTÉO | by Kinoiserie",
+            "*🌤️ KIN MÉTÉO | by Kinoiserie*",
             "",
             $"📅 {FrenchDate(day.LocalDate)}",
             "Prévision pour Kinshasa",
@@ -69,7 +69,7 @@ public static class WeatherBulletinComposer
             lines.Add("Météo : Open-Meteo");
         }
         lines.Add("");
-        lines.Add("🌐 https://kinoiserie.com");
+        lines.Add(TrafficBulletinComposer.UtilityFooter(destinationUrl));
         var body = string.Join("\n", lines);
         var changed = previous is not null && IsSignificant(day, previous);
         var trace = System.Text.Json.JsonSerializer.Serialize(new

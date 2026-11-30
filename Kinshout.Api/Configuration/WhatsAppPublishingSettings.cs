@@ -52,8 +52,14 @@ public sealed class WhatsAppPublishingSettings
     /// <summary>Noon forecast check. Off until a second daily bulletin is wanted.</summary>
     public bool WeatherForecastRefreshEnabled { get; set; }
 
-    /// <summary>Midday Google Maps collection. Off so the extra Apify run is not spent by default.</summary>
-    public bool MiddayTrafficEnabled { get; set; }
+    /// <summary>Kept for older configuration. The four traffic bulletins are the regular schedule.</summary>
+    public bool MiddayTrafficEnabled { get; set; } = true;
+
+    /// <summary>TAUX DU JOUR. Off until the converter actor is verified and activation is approved.</summary>
+    public bool ExchangeRateEnabled { get; set; }
+
+    /// <summary>Homepage for weather, traffic and the exchange rate until the detail pages are approved.</summary>
+    public string UtilityDestinationUrl { get; set; } = "https://kinoiserie.com/";
 
     /// <summary>
     /// Open-Meteo forecast data is CC BY 4.0. Turn this on before a public bulletin if that licence applies to the use.

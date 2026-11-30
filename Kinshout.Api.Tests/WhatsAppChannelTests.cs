@@ -99,9 +99,11 @@ public class WhatsAppChannelTests
         Assert.Contains("15 min au lieu de 14 min (+1 min)", body, StringComparison.Ordinal);
         Assert.Contains("Circulation fluide.", body, StringComparison.Ordinal);
         Assert.DoesNotContain("Google", body, StringComparison.Ordinal);
-        Assert.DoesNotContain("Courage à tous", body, StringComparison.Ordinal);
-        Assert.Contains("Une seule route a mal dormi : Boulevard Lumumba.", body, StringComparison.Ordinal);
-        Assert.StartsWith("🚦 KIN TRAFIC | by Kinoiserie", body, StringComparison.Ordinal);
+        Assert.Contains("Bonne route et bonne journée, les Kinois !", body, StringComparison.Ordinal);
+        Assert.Contains("Point du matin", body, StringComparison.Ordinal);
+        Assert.Contains("https://kinoiserie.com/", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("kinshasa-aujourdhui", body, StringComparison.Ordinal);
+        Assert.StartsWith("*🚦 KIN TRAFIC | by Kinoiserie*", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -117,26 +119,23 @@ public class WhatsAppChannelTests
         var calmToo = Road("mandela", "Rond-point Mandela", "light", at);
         var busy = Road("kasa", "Avenue Kasa-Vubu", "moderate", at);
 
-        var blocked = TrafficBulletinComposer.Format([heavy, second, third], local, 30, 3, 10, out _);
-        Assert.Contains("Aujourd'hui la route fait du yoga.", blocked, StringComparison.Ordinal);
+        var morning = TrafficBulletinComposer.Format([heavy, second, third], local, 30, 3, 10, "traffic-morning-publish", "https://kinoiserie.com/", out _);
+        Assert.Contains("Bonne route et bonne journée, les Kinois !", morning, StringComparison.Ordinal);
+        Assert.Contains("Point du matin", morning, StringComparison.Ordinal);
 
-        var clear = TrafficBulletinComposer.Format([calm, calmToo, Road("uni", "Avenue de l'Université", "light", at)], local, 30, 3, 10, out _);
-        Assert.Contains("Même le klaxon a pris congé.", clear, StringComparison.Ordinal);
+        var midday = TrafficBulletinComposer.Format([calm, calmToo, Road("uni", "Avenue de l'Université", "light", at)], local, 30, 3, 10, "traffic-midday-publish", "https://kinoiserie.com/", out _);
+        Assert.Contains("Bon courage à tous ceux qui sont sur la route !", midday, StringComparison.Ordinal);
 
-        var mixed = TrafficBulletinComposer.Format(
-            [Road("lumumba", "Boulevard Lumumba", "heavy", laterAt), Road("sendwe", "Boulevard Sendwe", "heavy", laterAt), Road("juin", "Boulevard du 30 Juin", "light", laterAt), Road("mandela", "Rond-point Mandela", "light", laterAt), Road("victoire", "Rond-point Victoire", "light", laterAt)],
-            new DateTime(2026, 11, 28, 8, 30, 0), 30, 3, 10, out _);
-        Assert.Contains("Deux routes boudent", mixed, StringComparison.Ordinal);
+        var afternoon = TrafficBulletinComposer.Format([busy, calm, calmToo], local, 30, 3, 10, "traffic-afternoon-publish", "https://kinoiserie.com/", out _);
+        Assert.Contains("Point de l’après-midi", afternoon, StringComparison.Ordinal);
+        Assert.Contains("Bon courage à tous ceux qui prennent la route !", afternoon, StringComparison.Ordinal);
 
-        var oneSlow = TrafficBulletinComposer.Format([busy, calm, calmToo], local, 30, 3, 10, out _);
-        Assert.Contains("La ville est légère, sauf Avenue Kasa-Vubu.", oneSlow, StringComparison.Ordinal);
-
-        var later = TrafficBulletinComposer.Format(
-            [Road("juin", "Boulevard du 30 Juin", "light", laterAt), Road("mandela", "Rond-point Mandela", "light", laterAt), Road("uni", "Avenue de l'Université", "light", laterAt)],
-            new DateTime(2026, 11, 28, 8, 30, 0), 30, 3, 10, out _);
-        Assert.Contains("La route est polie aujourd'hui.", later, StringComparison.Ordinal);
-        Assert.DoesNotContain("mollo", later, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("nzela", later, StringComparison.OrdinalIgnoreCase);
+        var eveningAt = new DateTime(2026, 11, 28, 16, 40, 0, DateTimeKind.Utc);
+        var evening = TrafficBulletinComposer.Format(
+            [Road("juin", "Boulevard du 30 Juin", "light", eveningAt), Road("mandela", "Rond-point Mandela", "light", eveningAt), Road("uni", "Avenue de l'Université", "light", eveningAt)],
+            new DateTime(2026, 11, 28, 18, 0, 0), 30, 3, 10, "traffic-evening-publish", "https://kinoiserie.com/", out _);
+        Assert.Contains("Courage à tous ceux qui rentrent à la maison !", evening, StringComparison.Ordinal);
+        Assert.DoesNotContain("KIN CHANGE", evening, StringComparison.Ordinal);
     }
 
     private static TrafficObservation Road(string id, string name, string level, DateTime observed) =>
@@ -163,6 +162,15 @@ public class WhatsAppChannelTests
         Assert.DoesNotContain("editorial-musique", saturday);
         Assert.DoesNotContain("traffic-midday-publish", saturday);
         Assert.DoesNotContain("weather-refresh", saturday);
+        Assert.DoesNotContain("exchange-publish", saturday);
+        Assert.DoesNotContain(WhatsAppSchedule.All, slot => slot.Id == "traffic-morning-update-publish");
+
+        var afternoon = WhatsAppSchedule.Open(new DateTime(2026, 11, 28, 15, 0, 0, DateTimeKind.Utc), settings).Select(s => s.Id);
+        Assert.Contains("traffic-afternoon-publish", afternoon);
+        var soir = WhatsAppSchedule.Open(new DateTime(2026, 11, 28, 18, 0, 0, DateTimeKind.Utc), settings).Select(s => s.Id);
+        Assert.Contains("traffic-evening-publish", soir);
+        var taux = WhatsAppSchedule.Open(new DateTime(2026, 11, 30, 6, 0, 0, DateTimeKind.Utc), new WhatsAppPublishingSettings { ExchangeRateEnabled = true }).Select(s => s.Id);
+        Assert.Contains("exchange-publish", taux);
 
         var saturdayEvening = new DateTime(2026, 11, 28, 17, 30, 0, DateTimeKind.Utc);
         var evening = WhatsAppSchedule.Open(saturdayEvening, settings).Select(s => s.Id).ToList();
@@ -173,6 +181,31 @@ public class WhatsAppChannelTests
         var sunday = WhatsAppSchedule.Open(sundayEvening, settings).Select(s => s.Id).ToList();
         Assert.Contains("editorial-highlights", sunday);
         Assert.DoesNotContain("editorial-musique", sunday);
+    }
+
+    [Fact]
+    public void ExchangeBulletinUsesTheSharedRateAndFrenchFrancs()
+    {
+        var local = new DateTime(2026, 11, 30, 7, 0, 0);
+        var collected = new DateTime(2026, 11, 30, 6, 55, 0);
+        var body = ExchangeRateBulletin.Format(2313.36m, local, null, collected, "https://kinoiserie.com/");
+        Assert.StartsWith("*💵 TAUX DU JOUR | by Kinoiserie*", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Mbote Kinshasa", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Bonne journée", body, StringComparison.Ordinal);
+        Assert.Contains("*🇺🇸 1 USD = 2 313,36 FC 🇨🇩*", body, StringComparison.Ordinal);
+        Assert.Contains("• 10 USD = 23 134 FC", body, StringComparison.Ordinal);
+        Assert.Contains("• 20 USD = 46 267 FC", body, StringComparison.Ordinal);
+        Assert.Contains("• 50 USD = 115 668 FC", body, StringComparison.Ordinal);
+        Assert.Contains("• 100 USD = 231 336 FC", body, StringComparison.Ordinal);
+        Assert.Contains("• 500 USD = 1 156 680 FC", body, StringComparison.Ordinal);
+        Assert.Contains("🕒 Taux relevé à 06h55.", body, StringComparison.Ordinal);
+        Assert.Contains("Le taux peut varier selon les bureaux de change.", body, StringComparison.Ordinal);
+        Assert.Contains("https://kinoiserie.com/", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("KIN CHANGE", body, StringComparison.Ordinal);
+        Assert.DoesNotContain("Google", body, StringComparison.Ordinal);
+        Assert.False(ExchangeRateBulletin.TryRead("{\"snippet\":\"1 USD = 9 CDF\"}", out _, out _, out _));
+        Assert.True(ExchangeRateBulletin.TryRead("{\"base\":\"USD\",\"quote\":\"CDF\",\"rate\":2313.36,\"collectedAtUtc\":\"2026-11-30T05:55:00Z\"}", out var rate, out _, out _));
+        Assert.Equal(2313.36m, rate);
     }
 
     [Fact]
@@ -341,7 +374,7 @@ public class WhatsAppChannelTests
         Assert.All(parked, row => Assert.EndsWith("|early", row.IdempotencyKey, StringComparison.Ordinal));
         Assert.Contains(parked, row => row.Slot == "traffic-afternoon-publish" && row.Status == WhatsAppPublicationStatus.Submitted);
 
-        var duringSlot = new DateTime(2026, 11, 28, 14, 30, 0, DateTimeKind.Utc);
+        var duringSlot = new DateTime(2026, 11, 28, 15, 0, 0, DateTimeKind.Utc);
         await Engine(db, new RecordingPublisher(), duringSlot, dryRun: false, traffic: true).TickAsync();
         var afternoon = await db.WhatsAppPublications.Where(x => x.Slot == "traffic-afternoon-publish").ToListAsync();
         Assert.Equal(2, afternoon.Count);
