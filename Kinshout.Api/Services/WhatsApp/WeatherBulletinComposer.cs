@@ -99,6 +99,24 @@ public static class WeatherBulletinComposer
         }).ToList();
     }
 
+    public static string DayCondition(WeatherDay day)
+    {
+        var daylight = day.Hours.Where(hour => hour.Local.Hour is >= 6 and < 18).ToList();
+        var (_, label) = Condition(daylight.Count == 0 ? day.Hours : daylight);
+        return label switch
+        {
+            "Risque d'orages" => "storm",
+            "Vent fort" => "wind",
+            "Forte chaleur" => "heat",
+            "Partiellement nuageux" => "partly",
+            "Pluie" => "rain",
+            "Averses possibles" => "showers",
+            "Ensoleillé" => "sunny",
+            "Nuageux" => "cloudy",
+            _ => "incomplete",
+        };
+    }
+
     public static string DailyAdvice(WeatherDay day)
     {
         Period[] periods = [Slice(day.Hours, 6, 12), Slice(day.Hours, 12, 18), Slice(day.Hours, 18, 24)];

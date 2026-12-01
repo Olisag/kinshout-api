@@ -257,11 +257,20 @@ public class WhatsAppChannelTests
         Assert.NotNull(nextMorning.Weather);
         Assert.False(nextMorning.Weather.ForToday);
         Assert.Equal("2026-11-28", nextMorning.Weather.Date);
-        Assert.Null(nextMorning.Traffic);
-        Assert.Null(nextMorning.ExchangeRate);
+        Assert.False(string.IsNullOrWhiteSpace(nextMorning.Weather.Condition));
+        Assert.NotNull(nextMorning.Traffic);
+        Assert.False(nextMorning.Traffic.ForToday);
+        Assert.False(nextMorning.Traffic.Fresh);
+        Assert.Equal("2026-11-28", nextMorning.Traffic.Date);
+        Assert.NotNull(nextMorning.ExchangeRate);
+        Assert.False(nextMorning.ExchangeRate.ForToday);
+        Assert.Equal(2313.36m, nextMorning.ExchangeRate.Rate);
+        Assert.Equal("2026-11-28", nextMorning.ExchangeRate.Date);
 
         var twoDaysLater = await KinshasaUtilityReader.ReadAsync(db, new DateTime(2026, 11, 30, 2, 0, 0, DateTimeKind.Utc), 30, CancellationToken.None);
-        Assert.Null(twoDaysLater.Weather);
+        Assert.Equal("2026-11-28", twoDaysLater.Weather!.Date);
+        Assert.Equal("2026-11-28", twoDaysLater.Traffic!.Date);
+        Assert.Equal(2313.36m, twoDaysLater.ExchangeRate!.Rate);
     }
 
     [Fact]

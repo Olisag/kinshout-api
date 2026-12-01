@@ -16,7 +16,8 @@ public sealed record KinshasaWeatherView(
     string Advice,
     IReadOnlyList<KinshasaWeatherPeriodView> Periods,
     string Date,
-    bool ForToday);
+    bool ForToday,
+    string Condition);
 
 public sealed record KinshasaWeatherPeriodView(string Title, int Minimum, int Maximum, string Label, int RainPercent);
 
@@ -24,7 +25,9 @@ public sealed record KinshasaTrafficView(
     string Period,
     string ObservedClock,
     bool Fresh,
-    IReadOnlyList<KinshasaTrafficRouteView> Routes);
+    IReadOnlyList<KinshasaTrafficRouteView> Routes,
+    string Date,
+    bool ForToday);
 
 public sealed record KinshasaTrafficRouteView(
     string Road,
@@ -38,7 +41,9 @@ public sealed record KinshasaExchangeView(
     decimal Rate,
     string CollectedClock,
     string? QuoteClock,
-    IReadOnlyList<KinshasaExchangeAmountView> Amounts);
+    IReadOnlyList<KinshasaExchangeAmountView> Amounts,
+    string Date,
+    bool ForToday);
 
 public sealed record KinshasaExchangeAmountView(int Usd, long Cdf);
 
@@ -48,24 +53,27 @@ public static class KinshasaUtilityReader
     public static async Task<KinshasaUtilitiesView> ReadAsync(KinshoutDbContext db, DateTime utc, int maxTrafficAgeMinutes, CancellationToken ct)
     {
         var local = Local(utc);
-        var day = local.ToString("yyyy-MM-dd");
-        var previous = local.Date.AddDays(-1).ToString("yyyy-MM-dd");
-        var rows = await db.WhatsAppPublications
-            .Where(row => row.Purpose == WhatsAppPublicationPurpose.Retrieve
-                && row.Status == WhatsAppPublicationStatus.Ready
-                && (row.LocalDate == day || (row.LocalDate == previous && row.Slot == "weather-retrieve")))
-            .ToListAsync(ct);
+        var weather = await Latest(db, row => row.Slot == "weather-retrieve", ct);
+        var traffic = await Latest(db, row => row.Slot.StartsWith("traffic-") && row.Slot.EndsWith("-retrieve"), ct);
+        var exchange = await Latest(db, row => row.Slot == "exchange-retrieve", ct);
         return new KinshasaUtilitiesView(
-            Weather(rows, local.Date),
-            Traffic(rows, local, maxTrafficAgeMinutes),
-            Exchange(rows, local));
+            Weather(weather, local.Date),
+            Traffic(traffic, local, maxTrafficAgeMinutes),
+            Exchange(exchange, local));
     }
 
-    private static KinshasaWeatherView? Weather(IReadOnlyList<WhatsAppPublication> rows, DateTime localDate)
+    private static Task<WhatsAppPublication?> Latest(
+        KinshoutDbContext db,
+        System.Linq.Expressions.Expression<Func<WhatsAppPublication, bool>> slot,
+        CancellationToken ct) =>
+        db.WhatsAppPublications
+            .Where(row => row.Purpose == WhatsAppPublicationPurpose.Retrieve && row.Status == WhatsAppPublicationStatus.Ready)
+            .Where(slot)
+            .OrderByDescending(row => row.ObservedAtUtc ?? row.CreatedAtUtc)
+            .FirstOrDefaultAsync(ct);
+
+    private static KinshasaWeatherView? Weather(WhatsAppPublication? row, DateTime localDate)
     {
-        var today = localDate.ToString("yyyy-MM-dd");
-        var row = rows.Where(item => item.Slot == "weather-retrieve" && item.LocalDate == today).OrderByDescending(item => item.CreatedAtUtc).FirstOrDefault()
-            ?? rows.Where(item => item.Slot == "weather-retrieve").OrderByDescending(item => item.CreatedAtUtc).FirstOrDefault();
         var day = WeatherBulletinComposer.Restore(row?.TraceJson);
         if (day is null || day.LocalDate.ToString("yyyy-MM-dd") != row!.LocalDate)
             return null;
@@ -77,15 +85,12 @@ public static class KinshasaUtilityReader
                 .Select(period => new KinshasaWeatherPeriodView(period.Title, period.Minimum, period.Maximum, period.Label, period.RainPercent))
                 .ToList(),
             day.LocalDate.ToString("yyyy-MM-dd"),
-            day.LocalDate.Date == localDate.Date);
+            day.LocalDate.Date == localDate.Date,
+            WeatherBulletinComposer.DayCondition(day));
     }
 
-    private static KinshasaTrafficView? Traffic(IReadOnlyList<WhatsAppPublication> rows, DateTime localNow, int maxAgeMinutes)
+    private static KinshasaTrafficView? Traffic(WhatsAppPublication? row, DateTime localNow, int maxAgeMinutes)
     {
-        var row = rows
-            .Where(item => item.Slot.StartsWith("traffic-", StringComparison.Ordinal) && item.Slot.EndsWith("-retrieve", StringComparison.Ordinal))
-            .OrderByDescending(item => item.ObservedAtUtc ?? item.CreatedAtUtc)
-            .FirstOrDefault();
         var observations = TrafficBulletinComposer.Restore(row?.TraceJson);
         if (observations.Count == 0 || row is null)
             return null;
@@ -101,7 +106,9 @@ public static class KinshasaUtilityReader
             TrafficBulletinComposer.PeriodName(row.Slot),
             Clock(observed),
             fresh.Count > 0,
-            shown.Select(Route).ToList());
+            shown.Select(Route).ToList(),
+            observed.ToString("yyyy-MM-dd"),
+            observed.Date == localNow.Date);
     }
 
     private static KinshasaTrafficRouteView Route(TrafficObservation observation)
@@ -120,21 +127,16 @@ public static class KinshasaUtilityReader
             delay);
     }
 
-    private static KinshasaExchangeView? Exchange(IReadOnlyList<WhatsAppPublication> rows, DateTime localNow)
+    private static KinshasaExchangeView? Exchange(WhatsAppPublication? row, DateTime localNow)
     {
-        var row = rows.Where(item => item.Slot == "exchange-retrieve").OrderByDescending(item => item.CreatedAtUtc).FirstOrDefault();
         if (!ExchangeRateBulletin.TryRead(row?.TraceJson, out var rate, out var quotedAtUtc, out var collectedAtUtc))
             return null;
         var collected = Local(collectedAtUtc);
-        if (localNow - collected > TimeSpan.FromHours(26))
-            return null;
-        if (quotedAtUtc is DateTime quoted && Local(quoted).Date != localNow.Date)
-            return null;
         var quoteClock = quotedAtUtc is null ? null : Clock(Local(quotedAtUtc.Value));
         var amounts = ExchangeRateBulletin.Amounts
             .Select(usd => new KinshasaExchangeAmountView(usd, (long)decimal.Round(rate * usd, 0, MidpointRounding.AwayFromZero)))
             .ToList();
-        return new KinshasaExchangeView(rate, Clock(collected), quoteClock, amounts);
+        return new KinshasaExchangeView(rate, Clock(collected), quoteClock, amounts, collected.ToString("yyyy-MM-dd"), collected.Date == localNow.Date);
     }
 
     private static DateTime Local(DateTime utc) =>
