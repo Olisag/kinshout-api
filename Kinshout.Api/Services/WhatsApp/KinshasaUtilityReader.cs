@@ -17,9 +17,13 @@ public sealed record KinshasaWeatherView(
     IReadOnlyList<KinshasaWeatherPeriodView> Periods,
     string Date,
     bool ForToday,
-    string Condition);
+    string Condition,
+    string ObservedClock,
+    IReadOnlyList<KinshasaWeatherHourView> Hours);
 
 public sealed record KinshasaWeatherPeriodView(string Title, int Minimum, int Maximum, string Label, int RainPercent);
+
+public sealed record KinshasaWeatherHourView(int Hour, int Temperature, int RainPercent);
 
 public sealed record KinshasaTrafficView(
     string Period,
@@ -75,8 +79,9 @@ public static class KinshasaUtilityReader
     private static KinshasaWeatherView? Weather(WhatsAppPublication? row, DateTime localDate)
     {
         var day = WeatherBulletinComposer.Restore(row?.TraceJson);
-        if (day is null || day.LocalDate.ToString("yyyy-MM-dd") != row!.LocalDate)
+        if (day is null || row is null || day.LocalDate.ToString("yyyy-MM-dd") != row.LocalDate)
             return null;
+        var observed = Local(row.ObservedAtUtc ?? row.CreatedAtUtc);
         return new KinshasaWeatherView(
             WeatherBulletinComposer.Whole(day.Minimum),
             WeatherBulletinComposer.Whole(day.Maximum),
@@ -86,7 +91,12 @@ public static class KinshasaUtilityReader
                 .ToList(),
             day.LocalDate.ToString("yyyy-MM-dd"),
             day.LocalDate.Date == localDate.Date,
-            WeatherBulletinComposer.DayCondition(day));
+            WeatherBulletinComposer.DayCondition(day),
+            Clock(observed),
+            day.Hours
+                .OrderBy(hour => hour.Local)
+                .Select(hour => new KinshasaWeatherHourView(hour.Local.Hour, WeatherBulletinComposer.Whole(hour.Temperature), hour.RainProbability))
+                .ToList());
     }
 
     private static KinshasaTrafficView? Traffic(WhatsAppPublication? row, DateTime localNow, int maxAgeMinutes)

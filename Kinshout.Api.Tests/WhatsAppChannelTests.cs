@@ -235,6 +235,8 @@ public class WhatsAppChannelTests
         Assert.Equal(24, view.Weather.Minimum);
         Assert.Equal(30, view.Weather.Maximum);
         Assert.Equal(3, view.Weather.Periods.Count);
+        Assert.NotEmpty(view.Weather.Hours);
+        Assert.False(string.IsNullOrWhiteSpace(view.Weather.ObservedClock));
         Assert.DoesNotContain("Open-Meteo", view.Weather.Advice, StringComparison.Ordinal);
         Assert.NotNull(view.Traffic);
         Assert.True(view.Traffic.Fresh);
