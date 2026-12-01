@@ -14,7 +14,9 @@ public sealed record KinshasaWeatherView(
     int Minimum,
     int Maximum,
     string Advice,
-    IReadOnlyList<KinshasaWeatherPeriodView> Periods);
+    IReadOnlyList<KinshasaWeatherPeriodView> Periods,
+    string Date,
+    bool ForToday);
 
 public sealed record KinshasaWeatherPeriodView(string Title, int Minimum, int Maximum, string Label, int RainPercent);
 
@@ -47,8 +49,11 @@ public static class KinshasaUtilityReader
     {
         var local = Local(utc);
         var day = local.ToString("yyyy-MM-dd");
+        var previous = local.Date.AddDays(-1).ToString("yyyy-MM-dd");
         var rows = await db.WhatsAppPublications
-            .Where(row => row.LocalDate == day && row.Purpose == WhatsAppPublicationPurpose.Retrieve && row.Status == WhatsAppPublicationStatus.Ready)
+            .Where(row => row.Purpose == WhatsAppPublicationPurpose.Retrieve
+                && row.Status == WhatsAppPublicationStatus.Ready
+                && (row.LocalDate == day || (row.LocalDate == previous && row.Slot == "weather-retrieve")))
             .ToListAsync(ct);
         return new KinshasaUtilitiesView(
             Weather(rows, local.Date),
@@ -58,9 +63,11 @@ public static class KinshasaUtilityReader
 
     private static KinshasaWeatherView? Weather(IReadOnlyList<WhatsAppPublication> rows, DateTime localDate)
     {
-        var row = rows.Where(item => item.Slot == "weather-retrieve").OrderByDescending(item => item.CreatedAtUtc).FirstOrDefault();
+        var today = localDate.ToString("yyyy-MM-dd");
+        var row = rows.Where(item => item.Slot == "weather-retrieve" && item.LocalDate == today).OrderByDescending(item => item.CreatedAtUtc).FirstOrDefault()
+            ?? rows.Where(item => item.Slot == "weather-retrieve").OrderByDescending(item => item.CreatedAtUtc).FirstOrDefault();
         var day = WeatherBulletinComposer.Restore(row?.TraceJson);
-        if (day is null || day.LocalDate.Date != localDate)
+        if (day is null || day.LocalDate.ToString("yyyy-MM-dd") != row!.LocalDate)
             return null;
         return new KinshasaWeatherView(
             WeatherBulletinComposer.Whole(day.Minimum),
@@ -68,7 +75,9 @@ public static class KinshasaUtilityReader
             WeatherBulletinComposer.DailyAdvice(day),
             WeatherBulletinComposer.Describe(day)
                 .Select(period => new KinshasaWeatherPeriodView(period.Title, period.Minimum, period.Maximum, period.Label, period.RainPercent))
-                .ToList());
+                .ToList(),
+            day.LocalDate.ToString("yyyy-MM-dd"),
+            day.LocalDate.Date == localDate.Date);
     }
 
     private static KinshasaTrafficView? Traffic(IReadOnlyList<WhatsAppPublication> rows, DateTime localNow, int maxAgeMinutes)

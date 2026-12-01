@@ -230,6 +230,8 @@ public class WhatsAppChannelTests
         var view = await KinshasaUtilityReader.ReadAsync(db, now, 30, CancellationToken.None);
 
         Assert.NotNull(view.Weather);
+        Assert.True(view.Weather.ForToday);
+        Assert.Equal("2026-11-28", view.Weather.Date);
         Assert.Equal(24, view.Weather.Minimum);
         Assert.Equal(30, view.Weather.Maximum);
         Assert.Equal(3, view.Weather.Periods.Count);
@@ -250,6 +252,16 @@ public class WhatsAppChannelTests
         Assert.NotNull(later.Traffic);
         Assert.False(later.Traffic.Fresh);
         Assert.Equal(2313.36m, later.ExchangeRate!.Rate);
+
+        var nextMorning = await KinshasaUtilityReader.ReadAsync(db, new DateTime(2026, 11, 29, 2, 0, 0, DateTimeKind.Utc), 30, CancellationToken.None);
+        Assert.NotNull(nextMorning.Weather);
+        Assert.False(nextMorning.Weather.ForToday);
+        Assert.Equal("2026-11-28", nextMorning.Weather.Date);
+        Assert.Null(nextMorning.Traffic);
+        Assert.Null(nextMorning.ExchangeRate);
+
+        var twoDaysLater = await KinshasaUtilityReader.ReadAsync(db, new DateTime(2026, 11, 30, 2, 0, 0, DateTimeKind.Utc), 30, CancellationToken.None);
+        Assert.Null(twoDaysLater.Weather);
     }
 
     [Fact]
