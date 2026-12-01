@@ -59,11 +59,11 @@ public static class KinshasaUtilityReader
         var local = Local(utc);
         var weather = await Latest(db, row => row.Slot == "weather-retrieve", ct);
         var traffic = await Latest(db, row => row.Slot.StartsWith("traffic-") && row.Slot.EndsWith("-retrieve"), ct);
-        var exchange = await Latest(db, row => row.Slot == "exchange-retrieve", ct);
+        var exchange = await LatestExchange(db, local, ct);
         return new KinshasaUtilitiesView(
             Weather(weather, local.Date),
             Traffic(traffic, local, maxTrafficAgeMinutes),
-            Exchange(exchange, local));
+            exchange);
     }
 
     private static Task<WhatsAppPublication?> Latest(
@@ -135,6 +135,22 @@ public static class KinshasaUtilityReader
             minutes,
             usual,
             delay);
+    }
+
+    private static async Task<KinshasaExchangeView?> LatestExchange(KinshoutDbContext db, DateTime localNow, CancellationToken ct)
+    {
+        var rows = await db.WhatsAppPublications
+            .Where(row => row.Purpose == WhatsAppPublicationPurpose.Retrieve && row.Slot == "exchange-retrieve" && row.TraceJson != null)
+            .OrderByDescending(row => row.ObservedAtUtc ?? row.CreatedAtUtc)
+            .Take(8)
+            .ToListAsync(ct);
+        foreach (var row in rows)
+        {
+            var view = Exchange(row, localNow);
+            if (view is not null)
+                return view;
+        }
+        return null;
     }
 
     private static KinshasaExchangeView? Exchange(WhatsAppPublication? row, DateTime localNow)

@@ -222,6 +222,7 @@ public class WhatsAppChannelTests
                 new TrafficObservation("juin", "Boulevard du 30 Juin", "", 12 * 60, 12 * 60, "light", false, observed, null),
                 new TrafficObservation("uni", "Avenue de l'Université", "", 14 * 60, 12 * 60, "light", false, observed, null),
             ])),
+            Snapshot("exchange-retrieve", "taux", "2026-11-28", observed.AddHours(2), "{}"),
             Snapshot("exchange-retrieve", "taux", "2026-11-28", observed, """{"base":"USD","quote":"CDF","rate":2313.36,"collectedAtUtc":"2026-11-28T05:55:00Z"}"""),
             Snapshot("exchange-retrieve", "taux", "2026-11-27", observed.AddDays(-1), """{"base":"USD","quote":"CDF","rate":1000,"collectedAtUtc":"2026-11-27T05:55:00Z"}"""));
         await db.SaveChangesAsync();
