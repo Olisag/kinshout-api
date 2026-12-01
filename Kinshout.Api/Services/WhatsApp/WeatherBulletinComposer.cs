@@ -85,6 +85,26 @@ public static class WeatherBulletinComposer
         return new WeatherBulletin(body, trace, changed);
     }
 
+    public sealed record WeatherPeriodView(string Title, int Minimum, int Maximum, string Label, int RainPercent);
+
+    public static IReadOnlyList<WeatherPeriodView> Describe(WeatherDay day)
+    {
+        Period[] periods = [Slice(day.Hours, 6, 12), Slice(day.Hours, 12, 18), Slice(day.Hours, 18, 24)];
+        return periods.Select(period =>
+        {
+            var (_, label) = Condition(period.Hours);
+            var minimum = period.Hours.Count == 0 ? 0 : Whole(period.Hours.Min(hour => hour.Temperature));
+            var maximum = period.Hours.Count == 0 ? 0 : Whole(period.Hours.Max(hour => hour.Temperature));
+            return new WeatherPeriodView(period.Title, minimum, maximum, label, period.MaxRain);
+        }).ToList();
+    }
+
+    public static string DailyAdvice(WeatherDay day)
+    {
+        Period[] periods = [Slice(day.Hours, 6, 12), Slice(day.Hours, 12, 18), Slice(day.Hours, 18, 24)];
+        return Advice(day, periods);
+    }
+
     public static bool IsSignificant(WeatherDay current, WeatherDay previous)
     {
         if (Math.Abs(current.Maximum - previous.Maximum) >= 3)

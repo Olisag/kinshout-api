@@ -37,6 +37,20 @@ public static class TrafficBulletinComposer
     public static int WholeMinutes(int seconds) =>
         (int)Math.Round(seconds / 60d, MidpointRounding.AwayFromZero);
 
+    public static IReadOnlyList<TrafficObservation> Ranked(IReadOnlyList<TrafficObservation> observations, DateTime localNow, int maxAgeMinutes, int maxSegments, bool freshOnly)
+    {
+        var rows = observations
+            .Where(observation => Classify(observation) != TrafficClass.Unavailable)
+            .Where(observation => observation.CurrentSeconds is not null || observation.ClosureConfirmed);
+        if (freshOnly)
+            rows = rows.Where(observation => AgeMinutes(observation, localNow) <= maxAgeMinutes);
+        return rows
+            .OrderBy(observation => Rank(Classify(observation)))
+            .ThenByDescending(DisplayedDelay)
+            .Take(maxSegments)
+            .ToList();
+    }
+
     public static TrafficClass Classify(TrafficObservation observation)
     {
         if (observation.ClosureConfirmed)
@@ -180,6 +194,12 @@ public static class TrafficBulletinComposer
         TrafficClass.Fluid => 4,
         _ => 5,
     };
+
+    public static int? ExtraMinutes(TrafficObservation observation)
+    {
+        var delay = DisplayedDelay(observation);
+        return delay > 0 ? delay : null;
+    }
 
     private static int DisplayedDelay(TrafficObservation observation)
     {

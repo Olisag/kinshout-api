@@ -209,6 +209,50 @@ public class WhatsAppChannelTests
     }
 
     [Fact]
+    public async Task KinshasaUtilitiesReadStoredSnapshotsAndSkipYesterday()
+    {
+        await using var db = await TestDbFactory.CreateSqliteAsync();
+        var observed = new DateTime(2026, 11, 28, 9, 50, 0, DateTimeKind.Utc);
+        var day = new WeatherDay(new DateTime(2026, 11, 28), 24, 30, 29, 34, Hours());
+        db.WhatsAppPublications.AddRange(
+            Snapshot("weather-retrieve", "meteo", "2026-11-28", observed, WeatherBulletinComposer.Store(day)),
+            Snapshot("traffic-morning-retrieve", "trafic", "2026-11-28", observed, TrafficBulletinComposer.Store(
+            [
+                new TrafficObservation("lumumba", "Boulevard Lumumba", "Limete → Gombe", 45 * 60, 15 * 60, "heavy", false, observed, null),
+                new TrafficObservation("juin", "Boulevard du 30 Juin", "", 12 * 60, 12 * 60, "light", false, observed, null),
+                new TrafficObservation("uni", "Avenue de l'Université", "", 14 * 60, 12 * 60, "light", false, observed, null),
+            ])),
+            Snapshot("exchange-retrieve", "taux", "2026-11-28", observed, """{"base":"USD","quote":"CDF","rate":2313.36,"collectedAtUtc":"2026-11-28T05:55:00Z"}"""),
+            Snapshot("exchange-retrieve", "taux", "2026-11-27", observed.AddDays(-1), """{"base":"USD","quote":"CDF","rate":1000,"collectedAtUtc":"2026-11-27T05:55:00Z"}"""));
+        await db.SaveChangesAsync();
+
+        var now = new DateTime(2026, 11, 28, 10, 0, 0, DateTimeKind.Utc);
+        var view = await KinshasaUtilityReader.ReadAsync(db, now, 30, CancellationToken.None);
+
+        Assert.NotNull(view.Weather);
+        Assert.Equal(24, view.Weather.Minimum);
+        Assert.Equal(30, view.Weather.Maximum);
+        Assert.Equal(3, view.Weather.Periods.Count);
+        Assert.DoesNotContain("Open-Meteo", view.Weather.Advice, StringComparison.Ordinal);
+        Assert.NotNull(view.Traffic);
+        Assert.True(view.Traffic.Fresh);
+        Assert.Equal("Point du matin", view.Traffic.Period);
+        Assert.Equal("Boulevard Lumumba", view.Traffic.Routes[0].Road);
+        Assert.Equal(45, view.Traffic.Routes[0].Minutes);
+        Assert.Equal(15, view.Traffic.Routes[0].UsualMinutes);
+        Assert.Equal(30, view.Traffic.Routes[0].DelayMinutes);
+        Assert.NotNull(view.ExchangeRate);
+        Assert.Equal(2313.36m, view.ExchangeRate.Rate);
+        Assert.Equal(23134, view.ExchangeRate.Amounts[0].Cdf);
+        Assert.Equal("06h55", view.ExchangeRate.CollectedClock);
+
+        var later = await KinshasaUtilityReader.ReadAsync(db, new DateTime(2026, 11, 28, 18, 0, 0, DateTimeKind.Utc), 30, CancellationToken.None);
+        Assert.NotNull(later.Traffic);
+        Assert.False(later.Traffic.Fresh);
+        Assert.Equal(2313.36m, later.ExchangeRate!.Rate);
+    }
+
+    [Fact]
     public void InteractionDoesNotRepeatAUsedPromptAndDoesNotAskForAReply()
     {
         var first = AudienceInteractionCatalog.Next(DayOfWeek.Tuesday, []);
@@ -409,6 +453,22 @@ public class WhatsAppChannelTests
         Assert.Equal(0, await engine.TickAsync());
         Assert.Empty(await db.WhatsAppPublications.ToListAsync());
     }
+
+    private static WhatsAppPublication Snapshot(string slot, string category, string localDate, DateTime utc, string trace) =>
+        new()
+        {
+            IdempotencyKey = $"{slot}|{localDate}|{utc:HHmmss}",
+            ChannelId = "120363412372960130@newsletter",
+            Category = category,
+            Purpose = WhatsAppPublicationPurpose.Retrieve,
+            Slot = slot,
+            LocalDate = localDate,
+            ScheduledAtUtc = utc,
+            CreatedAtUtc = utc,
+            ObservedAtUtc = utc,
+            Status = WhatsAppPublicationStatus.Ready,
+            TraceJson = trace,
+        };
 
     private static WhatsAppPublication ManualRow(string channel, WhatsAppSlot slot, DateTime utc, string status) =>
         new()
