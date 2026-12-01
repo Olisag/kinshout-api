@@ -7,6 +7,20 @@ public static class ExchangeRateBulletin
 {
     public static readonly int[] Amounts = [10, 20, 50, 100, 500];
 
+    public static string Store(decimal rate, DateTime collectedAtUtc, DateTime? quotedAtUtc)
+    {
+        var payload = new Dictionary<string, object?>
+        {
+            ["base"] = "USD",
+            ["quote"] = "CDF",
+            ["rate"] = rate,
+            ["collectedAtUtc"] = collectedAtUtc,
+            ["quotedAtUtc"] = quotedAtUtc,
+            ["source"] = "Google Finance",
+        };
+        return JsonSerializer.Serialize(payload);
+    }
+
     public static string Format(decimal rate, DateTime localNow, DateTime? quoteLocal, DateTime collectedLocal, string destinationUrl)
     {
         var lines = new List<string>

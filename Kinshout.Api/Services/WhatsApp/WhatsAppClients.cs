@@ -13,6 +13,13 @@ public interface IOpenMeteoForecastClient
 
 public sealed record TrafficMeasurement(string? RunId, IReadOnlyList<TrafficObservation> Observations);
 
+public sealed record ExchangeQuote(string? RunId, decimal Rate, DateTime? QuotedAtUtc);
+
+public interface IApifyExchangeClient
+{
+    Task<ExchangeQuote?> QuoteAsync(DateTime collectedAtUtc, CancellationToken ct);
+}
+
 public interface IApifyTrafficClient
 {
     Task<TrafficMeasurement> MeasureAsync(DateTime observedAtUtc, CancellationToken ct);
@@ -241,6 +248,79 @@ public static class ApifyTrafficReader
             return null;
         return value.GetInt32();
     }
+}
+
+public sealed class ApifyExchangeClient(IHttpClientFactory http, IOptions<WhatsAppPublishingSettings> settings) : IApifyExchangeClient
+{
+    public async Task<ExchangeQuote?> QuoteAsync(DateTime collectedAtUtc, CancellationToken ct)
+    {
+        var config = settings.Value;
+        if (string.IsNullOrWhiteSpace(config.ApifyToken) || string.IsNullOrWhiteSpace(config.ApifyExchangeActorId))
+            return null;
+        var payload = JsonSerializer.Serialize(new
+        {
+            currencyPair = "USD-CDF",
+            amount = 1,
+            maxItems = 1,
+            maxPages = 1,
+        });
+        var client = http.CreateClient(ApifyTrafficClient.HttpClientName);
+        using var start = new HttpRequestMessage(HttpMethod.Post, $"https://api.apify.com/v2/acts/{config.ApifyExchangeActorId}/runs");
+        start.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApifyToken.Trim());
+        start.Content = new StringContent(payload, Encoding.UTF8, "application/json");
+        using var started = await client.SendAsync(start, ct);
+        if (!started.IsSuccessStatusCode)
+            throw new HttpRequestException($"Apify exchange start returned {(int)started.StatusCode}.");
+        using var startedJson = JsonDocument.Parse(await started.Content.ReadAsStringAsync(ct));
+        var runId = startedJson.RootElement.GetProperty("data").GetProperty("id").GetString();
+        var datasetId = startedJson.RootElement.GetProperty("data").GetProperty("defaultDatasetId").GetString();
+        var status = "READY";
+        for (var attempt = 0; attempt < 24; attempt++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), ct);
+            using var poll = new HttpRequestMessage(HttpMethod.Get, $"https://api.apify.com/v2/actor-runs/{runId}");
+            poll.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApifyToken.Trim());
+            using var polled = await client.SendAsync(poll, ct);
+            using var pollJson = JsonDocument.Parse(await polled.Content.ReadAsStringAsync(ct));
+            status = pollJson.RootElement.GetProperty("data").GetProperty("status").GetString() ?? status;
+            if (status is "SUCCEEDED" or "FAILED" or "ABORTED" or "TIMED-OUT")
+                break;
+        }
+        if (status != "SUCCEEDED")
+            throw new HttpRequestException($"Apify exchange run ended {status}.");
+        using var itemsRequest = new HttpRequestMessage(HttpMethod.Get, $"https://api.apify.com/v2/datasets/{datasetId}/items?format=json&clean=true");
+        itemsRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApifyToken.Trim());
+        using var itemsResponse = await client.SendAsync(itemsRequest, ct);
+        using var itemsJson = JsonDocument.Parse(await itemsResponse.Content.ReadAsStringAsync(ct));
+        var quote = ApifyExchangeReader.Read(itemsJson.RootElement);
+        return quote is null ? null : quote with { RunId = runId };
+    }
+}
+
+public static class ApifyExchangeReader
+{
+    public static ExchangeQuote? Read(JsonElement items)
+    {
+        if (items.ValueKind != JsonValueKind.Array)
+            return null;
+        foreach (var item in items.EnumerateArray())
+        {
+            if (!string.Equals(Text(item, "fromCurrency"), "USD", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!string.Equals(Text(item, "toCurrency"), "CDF", StringComparison.OrdinalIgnoreCase))
+                continue;
+            if (!item.TryGetProperty("rate", out var rateValue) || rateValue.ValueKind != JsonValueKind.Number || !rateValue.TryGetDecimal(out var rate) || rate <= 1)
+                continue;
+            DateTime? quoted = null;
+            if (item.TryGetProperty("quoteTimestamp", out var stamp) && stamp.ValueKind == JsonValueKind.String && stamp.TryGetDateTime(out var parsed))
+                quoted = DateTime.SpecifyKind(parsed, DateTimeKind.Utc);
+            return new ExchangeQuote(null, rate, quoted);
+        }
+        return null;
+    }
+
+    private static string? Text(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
 }
 
 public sealed class WapitoChannelPublisher(IHttpClientFactory http, IOptions<WhatsAppPublishingSettings> settings) : IWhatsAppChannelPublisher

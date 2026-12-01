@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Kinshout.Api.Configuration;
 using Kinshout.Api.Models;
 using Kinshout.Api.Services.WhatsApp;
@@ -205,6 +206,15 @@ public class WhatsAppChannelTests
         Assert.DoesNotContain("Google", body, StringComparison.Ordinal);
         Assert.False(ExchangeRateBulletin.TryRead("{\"snippet\":\"1 USD = 9 CDF\"}", out _, out _, out _));
         Assert.True(ExchangeRateBulletin.TryRead("{\"base\":\"USD\",\"quote\":\"CDF\",\"rate\":2313.36,\"collectedAtUtc\":\"2026-11-30T05:55:00Z\"}", out var rate, out _, out _));
+        var stored = ExchangeRateBulletin.Store(2313.36m, new DateTime(2026, 11, 30, 5, 55, 0, DateTimeKind.Utc), null);
+        Assert.True(ExchangeRateBulletin.TryRead(stored, out var storedRate, out var quoted, out _));
+        Assert.Equal(2313.36m, storedRate);
+        Assert.Null(quoted);
+        using var accepted = JsonDocument.Parse("""[{"fromCurrency":"USD","toCurrency":"CDF","rate":2840.12,"quoteTimestamp":"2026-12-01T05:40:00Z"},{"fromCurrency":"EUR","toCurrency":"CDF","rate":3000}]""");
+        var parsed = ApifyExchangeReader.Read(accepted.RootElement);
+        Assert.Equal(2840.12m, parsed!.Rate);
+        using var inverse = JsonDocument.Parse("""[{"fromCurrency":"USD","toCurrency":"CDF","rate":0.0004}]""");
+        Assert.Null(ApifyExchangeReader.Read(inverse.RootElement));
         Assert.Equal(2313.36m, rate);
     }
 
@@ -510,14 +520,30 @@ public class WhatsAppChannelTests
             ProviderMessageId = status == WhatsAppPublicationStatus.Submitted ? "early-message" : null,
         };
 
-    private static WhatsAppPublishingEngine Engine(Data.KinshoutDbContext db, RecordingPublisher publisher, DateTime utc, bool dryRun, bool enabled = true, bool traffic = false)
+    [Fact]
+    public async Task ExchangeRetrieveKeepsTheGoogleQuoteAndDoesNotSendIt()
+    {
+        await using var db = await TestDbFactory.CreateSqliteAsync();
+        var publisher = new RecordingPublisher();
+        var quoted = new DateTime(2026, 12, 1, 5, 40, 0, DateTimeKind.Utc);
+        var engine = Engine(db, publisher, new DateTime(2026, 12, 1, 5, 55, 0, DateTimeKind.Utc), dryRun: false, rates: new FixedExchange(new ExchangeQuote("run-1", 2840.12m, quoted)), apifyToken: "test-token");
+        var row = await engine.PublishSlotAsync("exchange-retrieve");
+
+        Assert.Equal(WhatsAppPublicationStatus.Ready, row!.Status);
+        Assert.True(ExchangeRateBulletin.TryRead(row.TraceJson, out var rate, out var quotedAt, out _));
+        Assert.Equal(2840.12m, rate);
+        Assert.Equal(quoted, quotedAt);
+        Assert.Empty(publisher.Texts);
+    }
+
+    private static WhatsAppPublishingEngine Engine(Data.KinshoutDbContext db, RecordingPublisher publisher, DateTime utc, bool dryRun, bool enabled = true, bool traffic = false, IApifyExchangeClient? rates = null, string? apifyToken = null)
     {
         var settings = Options.Create(new WhatsAppPublishingSettings
         {
             Enabled = enabled,
             DryRun = dryRun,
             TrafficRedistributionPermitted = traffic,
-            ApifyToken = traffic ? "test-token" : "",
+            ApifyToken = apifyToken ?? (traffic ? "test-token" : ""),
             MinimumPublicationSpacingMinutes = 0,
         });
         return new WhatsAppPublishingEngine(
@@ -525,6 +551,7 @@ public class WhatsAppChannelTests
             settings,
             new FixedWeather(),
             new IdleTraffic(),
+            rates ?? new IdleExchange(),
             publisher,
             new EditorialCandidateSource(db, settings),
             new EmptyKinshasaEventSource(),
@@ -590,6 +617,18 @@ public class WhatsAppChannelTests
     {
         public Task<TrafficMeasurement> MeasureAsync(DateTime observedAtUtc, CancellationToken ct) =>
             Task.FromResult(new TrafficMeasurement(null, []));
+    }
+
+    private sealed class IdleExchange : IApifyExchangeClient
+    {
+        public Task<ExchangeQuote?> QuoteAsync(DateTime collectedAtUtc, CancellationToken ct) =>
+            Task.FromResult<ExchangeQuote?>(null);
+    }
+
+    private sealed class FixedExchange(ExchangeQuote quote) : IApifyExchangeClient
+    {
+        public Task<ExchangeQuote?> QuoteAsync(DateTime collectedAtUtc, CancellationToken ct) =>
+            Task.FromResult<ExchangeQuote?>(quote);
     }
 
     private sealed class RecordingPublisher : IWhatsAppChannelPublisher

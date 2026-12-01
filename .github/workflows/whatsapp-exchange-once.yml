@@ -1,0 +1,39 @@
+# One Google Finance quote for the Kinshasa rate card. Does not send WhatsApp.
+name: Collect the Kinshasa exchange rate once
+
+on:
+  workflow_dispatch:
+
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Store the latest USD to CDF quote
+        env:
+          KINSHOUT_IMPORTER_IMPORT_KEY: ${{ secrets.KINSHOUT_IMPORTER_IMPORT_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+          key = os.environ["KINSHOUT_IMPORTER_IMPORT_KEY"]
+          url = "https://kinshout-api-prod.azurewebsites.net/api/operations/whatsapp-channel/slots/exchange-retrieve"
+          req = urllib.request.Request(
+              url,
+              data=b"",
+              method="POST",
+              headers={"X-Kinshout-Import-Key": key, "Content-Type": "application/json"},
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=180) as res:
+                  body = json.loads(res.read().decode() or "{}")
+          except urllib.error.HTTPError as ex:
+              detail = ex.read().decode()[:300]
+              raise SystemExit(f"HTTP {ex.code}: {detail}")
+          status = body.get("status")
+          error = body.get("lastError")
+          print(f"status={status} error={error}")
+          if status != "Ready":
+              raise SystemExit(1)
+          PY

@@ -148,6 +148,7 @@ builder.Services.AddHttpClient(WapitoChannelPublisher.HttpClientName, client => 
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddScoped<IOpenMeteoForecastClient, OpenMeteoForecastClient>();
 builder.Services.AddScoped<IApifyTrafficClient, ApifyTrafficClient>();
+builder.Services.AddScoped<IApifyExchangeClient, ApifyExchangeClient>();
 builder.Services.AddScoped<IWhatsAppChannelPublisher, WapitoChannelPublisher>();
 builder.Services.AddScoped<EditorialCandidateSource>();
 builder.Services.AddScoped<IKinshasaEventSource, EmptyKinshasaEventSource>();

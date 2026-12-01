@@ -11,6 +11,7 @@ public sealed class WhatsAppPublishingEngine(
     IOptions<WhatsAppPublishingSettings> settings,
     IOpenMeteoForecastClient weather,
     IApifyTrafficClient traffic,
+    IApifyExchangeClient exchange,
     IWhatsAppChannelPublisher publisher,
     EditorialCandidateSource editorial,
     IKinshasaEventSource events,
@@ -164,7 +165,7 @@ public sealed class WhatsAppPublishingEngine(
     {
         if (slot.Category == "taux")
         {
-            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "exchange-collection-not-authorized", false, ct);
+            await CollectExchangeAsync(row, utc, ct);
             return;
         }
 
@@ -200,6 +201,34 @@ public sealed class WhatsAppPublishingEngine(
         row.ObservedAtUtc = utc;
         row.TraceJson = TrafficBulletinComposer.Store(measured.Observations);
         row.EstimatedCostUsd = config.CostPerTrafficRouteUsd * TrafficRouteCatalogue.Routes.Count(r => r.Enabled);
+        await FinishAsync(row, WhatsAppPublicationStatus.Ready, null, false, ct);
+    }
+
+    private async Task CollectExchangeAsync(WhatsAppPublication row, DateTime utc, CancellationToken ct)
+    {
+        var config = settings.Value;
+        if (string.IsNullOrWhiteSpace(config.ApifyToken))
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "exchange-not-configured", false, ct);
+            return;
+        }
+        var cost = config.CostPerExchangeQuoteUsd;
+        if (!await ReserveAsync("apify", row.IdempotencyKey, cost, utc, ct))
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Skipped, "apify-budget", false, ct);
+            return;
+        }
+        var quote = await exchange.QuoteAsync(utc, ct);
+        if (quote is null)
+        {
+            await FinishAsync(row, WhatsAppPublicationStatus.Failed, "exchange-unavailable", true, ct);
+            return;
+        }
+        row.ProviderName = "Apify";
+        row.ProviderReference = quote.RunId;
+        row.ObservedAtUtc = quote.QuotedAtUtc ?? utc;
+        row.TraceJson = ExchangeRateBulletin.Store(quote.Rate, utc, quote.QuotedAtUtc);
+        row.EstimatedCostUsd = cost;
         await FinishAsync(row, WhatsAppPublicationStatus.Ready, null, false, ct);
     }
 

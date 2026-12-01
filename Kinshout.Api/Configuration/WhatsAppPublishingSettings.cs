@@ -104,6 +104,12 @@ public sealed class WhatsAppPublishingSettings
 
     public string ApifyActorId { get; set; } = "rastriq~google-maps-directions-traffic";
 
+    /// <summary>One Google Finance quote for 1 USD in CDF. The WhatsApp bulletin stays off.</summary>
+    public string ApifyExchangeActorId { get; set; } = "googleapi~google-currency-conversion-rates-scraper";
+
+    /// <summary>One result is about $0.004, plus a short platform run. Kept under the existing daily cap.</summary>
+    public decimal CostPerExchangeQuoteUsd { get; set; } = 0.01m;
+
     /// <summary>Separate from the feed-import token so discovery spend is not used here.</summary>
     public string AdminKey { get; set; } = "";
 }
