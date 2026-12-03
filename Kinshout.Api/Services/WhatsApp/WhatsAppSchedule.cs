@@ -24,7 +24,7 @@ public static class WhatsAppSchedule
         new("weather-retrieve", "meteo", "retrieve", new TimeOnly(5, 20), 20, null, "weather"),
         new("weather-publish", "meteo", "publish", new TimeOnly(5, 30), 210, null, "weather"),
         new("weather-refresh", "meteo-refresh", "publish", new TimeOnly(12, 0), 30, null, "weather-refresh"),
-        new("exchange-retrieve", "taux", "retrieve", new TimeOnly(6, 50), 20, null, "exchange"),
+        new("exchange-retrieve", "taux", "retrieve", new TimeOnly(8, 0), 15, null, "exchange"),
         new("exchange-publish", "taux", "publish", new TimeOnly(7, 0), 60, null, "exchange"),
         new("traffic-morning-retrieve", "trafic", "retrieve", new TimeOnly(6, 15), 15, null, "traffic-morning"),
         new("traffic-morning-publish", "trafic", "publish", new TimeOnly(6, 30), 15, null, "traffic-morning"),
@@ -72,6 +72,8 @@ public static class WhatsAppSchedule
             return settings.WeatherEnabled;
         if (slot.Category == "trafic")
             return settings.TrafficEnabled;
+        if (slot.Id == "exchange-retrieve")
+            return settings.ExchangeCollectionEnabled;
         if (slot.Category == "taux")
             return settings.ExchangeRateEnabled;
         if (slot.Category == "interaction")

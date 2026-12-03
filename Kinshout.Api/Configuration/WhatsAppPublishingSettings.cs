@@ -55,7 +55,10 @@ public sealed class WhatsAppPublishingSettings
     /// <summary>Kept for older configuration. The four traffic bulletins are the regular schedule.</summary>
     public bool MiddayTrafficEnabled { get; set; } = true;
 
-    /// <summary>TAUX DU JOUR. Off until the converter actor is verified and activation is approved.</summary>
+    /// <summary>08:00 Kinshasa Google Finance quote for the public rate. Does not send WhatsApp.</summary>
+    public bool ExchangeCollectionEnabled { get; set; } = true;
+
+    /// <summary>TAUX DU JOUR WhatsApp bulletin. Stays off.</summary>
     public bool ExchangeRateEnabled { get; set; }
 
     /// <summary>Homepage for weather, traffic and the exchange rate until the detail pages are approved.</summary>
@@ -83,9 +86,9 @@ public sealed class WhatsAppPublishingSettings
 
     public int MaxApifyRunsPerDay { get; set; } = 5;
 
-    public decimal MaxDailyApifySpend { get; set; } = 0.20m;
+    public decimal MaxDailyApifySpend { get; set; } = 0.21m;
 
-    public decimal MaxMonthlyApifySpend { get; set; } = 6.00m;
+    public decimal MaxMonthlyApifySpend { get; set; } = 6.31m;
 
     /// <summary>Sandbox plan, from December 2026, allows 500 API requests a month. Leave headroom for status checks.</summary>
     public int MaxMonthlyWapitoRequests { get; set; } = 400;

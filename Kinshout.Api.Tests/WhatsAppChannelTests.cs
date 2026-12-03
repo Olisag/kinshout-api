@@ -172,6 +172,15 @@ public class WhatsAppChannelTests
         Assert.Contains("traffic-evening-publish", soir);
         var taux = WhatsAppSchedule.Open(new DateTime(2026, 11, 30, 6, 0, 0, DateTimeKind.Utc), new WhatsAppPublishingSettings { ExchangeRateEnabled = true }).Select(s => s.Id);
         Assert.Contains("exchange-publish", taux);
+        Assert.DoesNotContain("exchange-retrieve", taux);
+
+        var rateCollect = WhatsAppSchedule.Open(new DateTime(2026, 11, 30, 7, 0, 0, DateTimeKind.Utc), new WhatsAppPublishingSettings()).Select(s => s.Id).ToList();
+        Assert.Contains("exchange-retrieve", rateCollect);
+        Assert.DoesNotContain("exchange-publish", rateCollect);
+        Assert.Equal(new TimeOnly(6, 30), WhatsAppSchedule.All.Single(slot => slot.Id == "traffic-morning-publish").LocalTime);
+        Assert.Equal(new TimeOnly(12, 30), WhatsAppSchedule.All.Single(slot => slot.Id == "traffic-midday-publish").LocalTime);
+        Assert.Equal(new TimeOnly(16, 0), WhatsAppSchedule.All.Single(slot => slot.Id == "traffic-afternoon-publish").LocalTime);
+        Assert.Equal(new TimeOnly(19, 0), WhatsAppSchedule.All.Single(slot => slot.Id == "traffic-evening-publish").LocalTime);
 
         var saturdayEvening = new DateTime(2026, 11, 28, 17, 30, 0, DateTimeKind.Utc);
         var evening = WhatsAppSchedule.Open(saturdayEvening, settings).Select(s => s.Id).ToList();
